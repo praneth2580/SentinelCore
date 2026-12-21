@@ -1,0 +1,97 @@
+import { timingSafeEqual } from "node:crypto";
+import express, { Router, type NextFunction, type Request, type Response } from "express";
+import { config } from "../config.js";
+import { pool } from "../db.js";
+import { recordEvent } from "../events.js";
+import { broadcast } from "../realtime.js";
+import { saveSnapshot } from "../snapshots.js";
+import { isUuid } from "../validation.js";
+
+// Endpoints used by the AI engine, guarded by a shared token.
+export const internalRouter = Router();
+
+function requireInternalToken(req: Request, res: Response, next: NextFunction): void {
+  const header = req.header("authorization") ?? "";
+  const given = Buffer.from(header.replace(/^Bearer /, ""));
+  const expected = Buffer.from(config.internalApiToken);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  next();
+}
+
+internalRouter.use(requireInternalToken);
+
+/** Enabled cameras, each with its map calibration (or null). */
+internalRouter.get("/cameras", async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT c.id, c.name, c.stream_path, k.image_points, k.map_points
+       FROM cameras c LEFT JOIN camera_calibrations k ON k.camera_id = c.id
+      WHERE c.enabled ORDER BY c.name`,
+  );
+  res.json(rows);
+});
+
+/** The site origin positions are measured from, or null if the map isn't set up. */
+internalRouter.get("/map", async (_req, res) => {
+  const { rows } = await pool.query("SELECT center_lat AS lat, center_lng AS lng FROM map_settings");
+  res.json({ origin: rows[0] ?? null });
+});
+
+internalRouter.post(
+  "/cameras/:id/snapshot",
+  express.raw({ type: "image/jpeg", limit: "4mb" }),
+  async (req, res) => {
+    const { id } = req.params;
+    if (!isUuid(id) || !Buffer.isBuffer(req.body) || req.body.length === 0) {
+      res.status(400).json({ error: "send a JPEG body for a valid camera id" });
+      return;
+    }
+    const { rowCount } = await pool.query("SELECT 1 FROM cameras WHERE id = $1", [id]);
+    if (!rowCount) {
+      res.status(404).json({ error: "camera not found" });
+      return;
+    }
+    saveSnapshot(id, req.body);
+    res.status(204).end();
+  },
+);
+
+type Track = { id: string; lat: number; lng: number; speed: number; heading: number | null; camera_ids: string[] };
+
+function isTrack(t: unknown): t is Track {
+  const v = t as Track;
+  return !!v && typeof v.id === "string" && v.id.length <= 64
+    && Number.isFinite(v.lat) && Number.isFinite(v.lng) && Number.isFinite(v.speed)
+    && (v.heading === null || Number.isFinite(v.heading))
+    && Array.isArray(v.camera_ids) && v.camera_ids.every((c) => typeof c === "string");
+}
+
+/** Current people positions on the map, relayed live to dashboards. Not stored. */
+internalRouter.post("/tracks", (req, res) => {
+  const tracks = req.body?.tracks;
+  if (!Array.isArray(tracks) || tracks.length > 500 || !tracks.every(isTrack)) {
+    res.status(400).json({ error: "tracks must be an array of {id, lat, lng, speed, heading, camera_ids}" });
+    return;
+  }
+  broadcast("tracks:update", {
+    at: new Date().toISOString(),
+    tracks: tracks.map(({ id, lat, lng, speed, heading, camera_ids }) => ({ id, lat, lng, speed, heading, camera_ids })),
+  });
+  res.status(204).end();
+});
+
+internalRouter.post("/events", async (req, res) => {
+  const { camera_id, type, label, confidence, metadata } = req.body ?? {};
+  if (!isUuid(camera_id) || typeof type !== "string") {
+    res.status(400).json({ error: "camera_id (uuid) and type are required" });
+    return;
+  }
+  const { rowCount } = await pool.query("SELECT 1 FROM cameras WHERE id = $1", [camera_id]);
+  if (!rowCount) {
+    res.status(404).json({ error: "camera not found" });
+    return;
+  }
+  res.status(201).json(await recordEvent({ camera_id, type, label, confidence, metadata }));
+});

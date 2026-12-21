@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Builds
+.next/
+dist/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local data: recordings, snapshots, models
+data/*
+!data/models/
+data/models/*
+!data/models/.gitkeep
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.log

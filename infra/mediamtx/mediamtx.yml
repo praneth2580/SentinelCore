@@ -1,0 +1,44 @@
+# MediaMTX configuration for SentinelCore.
+# Full reference: https://github.com/bluenviron/mediamtx/blob/main/mediamtx.yml
+#
+# Cameras are NOT listed here: the backend adds, updates and removes paths
+# through the API to match the cameras table (apps/server/src/mediamtx/sync.ts).
+
+logLevel: info
+
+# Every read, publish, playback and API request is checked by the backend.
+# docker-compose.yml overrides the address with MTX_AUTHHTTPADDRESS.
+authMethod: http
+authHTTPAddress: http://server:4000/mediamtx/auth
+authHTTPExclude: []
+
+rtsp: yes
+rtspAddress: :8554
+
+webrtc: yes
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+# For LAN viewing from Docker, add the server's LAN IP here, e.g. [192.168.1.50]
+webrtcAdditionalHosts: []
+
+# Not used by SentinelCore.
+rtmp: no
+hls: no
+srt: no
+
+api: yes
+apiAddress: :9997
+
+# Serves recordings to the backend, which proxies them to the dashboard.
+playback: yes
+playbackAddress: :9996
+
+pathDefaults:
+  # The backend turns recording on per camera and sets retention (RECORDING_RETENTION_DAYS).
+  record: no
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordSegmentDuration: 10m
+  recordDeleteAfter: 168h
+
+paths: {}

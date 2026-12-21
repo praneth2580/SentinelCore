@@ -1,0 +1,80 @@
+"""Client for the backend's internal API."""
+
+import threading
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from .config import Config
+
+Points = tuple[tuple[float, float], ...]
+
+
+@dataclass(frozen=True)
+class Camera:
+    id: str
+    name: str
+    stream_path: str
+    # Map calibration: normalized image points and matching [lat, lng] points, or None.
+    image_points: Points | None = None
+    map_points: Points | None = None
+
+
+def _points(value: Any) -> Points | None:
+    return tuple((float(a), float(b)) for a, b in value) if value else None
+
+
+class BackendClient:
+    """Safe to share between threads: each thread gets its own HTTP connection pool."""
+
+    def __init__(self, config: Config) -> None:
+        self._config = config
+        self._local = threading.local()
+
+    @property
+    def _client(self) -> httpx.Client:
+        client = getattr(self._local, "client", None)
+        if client is None:
+            client = httpx.Client(
+                base_url=self._config.backend_url,
+                headers={"Authorization": f"Bearer {self._config.internal_api_token}"},
+                timeout=10.0,
+            )
+            self._local.client = client
+        return client
+
+    def get_cameras(self) -> list[Camera]:
+        response = self._client.get("/internal/cameras")
+        response.raise_for_status()
+        return [
+            Camera(id=c["id"], name=c["name"], stream_path=c["stream_path"],
+                   image_points=_points(c.get("image_points")), map_points=_points(c.get("map_points")))
+            for c in response.json()
+        ]
+
+    def get_map_origin(self) -> tuple[float, float] | None:
+        response = self._client.get("/internal/map")
+        response.raise_for_status()
+        origin = response.json().get("origin")
+        return (float(origin["lat"]), float(origin["lng"])) if origin else None
+
+    def post_event(self, camera_id: str, type_: str, label: str | None = None,
+                   confidence: float | None = None, metadata: dict[str, Any] | None = None) -> None:
+        response = self._client.post("/internal/events", json={
+            "camera_id": camera_id,
+            "type": type_,
+            "label": label,
+            "confidence": confidence,
+            "metadata": metadata or {},
+        })
+        response.raise_for_status()
+
+    def post_snapshot(self, camera_id: str, jpeg: bytes) -> None:
+        response = self._client.post(f"/internal/cameras/{camera_id}/snapshot", content=jpeg,
+                                     headers={"Content-Type": "image/jpeg"})
+        response.raise_for_status()
+
+    def post_tracks(self, tracks: list[dict[str, Any]]) -> None:
+        response = self._client.post("/internal/tracks", json={"tracks": tracks}, timeout=2.0)
+        response.raise_for_status()

@@ -1,0 +1,99 @@
+name: sentinelcore
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # Local access only; never expose the database to the network.
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mediamtx:
+    # Pin a specific version once you've tested one.
+    image: bluenviron/mediamtx:latest
+    restart: unless-stopped
+    environment:
+      # Where MediaMTX asks whether a request is allowed. For local development with the
+      # backend running on the host, set MEDIAMTX_AUTH_URL=http://host.docker.internal:4000/mediamtx/auth
+      MTX_AUTHHTTPADDRESS: ${MEDIAMTX_AUTH_URL:-http://server:4000/mediamtx/auth}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
+      - recordings:/recordings
+    ports:
+      - "8554:8554"                 # RTSP (authenticated)
+      - "8889:8889"                 # WebRTC signalling + player (media token required)
+      - "8189:8189/udp"             # WebRTC media
+      - "127.0.0.1:9997:9997"       # Control API: backend only
+      - "127.0.0.1:9996:9996"       # Playback server: backend only
+
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MEDIAMTX_API_URL: http://mediamtx:9997
+      MEDIAMTX_PLAYBACK_URL: http://mediamtx:9996
+      RECORDING_RETENTION_DAYS: ${RECORDING_RETENTION_DAYS:-7}
+    ports:
+      # Browsers reach the API through the web app; this is for health checks only.
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_INTERNAL_URL: http://server:4000
+        NEXT_PUBLIC_MEDIAMTX_WEBRTC_URL: ${NEXT_PUBLIC_MEDIAMTX_WEBRTC_URL:-}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server
+
+  ai:
+    build:
+      context: services/ai
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://server:4000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      MEDIAMTX_RTSP_URL: rtsp://mediamtx:8554
+      DETECTION_INTERVAL_SECONDS: ${DETECTION_INTERVAL_SECONDS:-0.5}
+      EVENT_COOLDOWN_SECONDS: ${EVENT_COOLDOWN_SECONDS:-30}
+      MODELS_DIR: /models
+      PERSON_MODEL: ${PERSON_MODEL:-yolox_tiny.onnx}
+      PERSON_CONFIDENCE: ${PERSON_CONFIDENCE:-0.45}
+      ONNX_THREADS: ${ONNX_THREADS:-2}
+    volumes:
+      - ./data/models:/models:ro
+    depends_on:
+      - server
+      - mediamtx
+
+volumes:
+  pgdata:
+  recordings:

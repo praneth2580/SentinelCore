@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-neutral-950 text-neutral-100 antialiased;
+}
+
+/* Leaflet: undo Tailwind's img/svg resets, which break map tiles. */
+.leaflet-container img,
+.leaflet-container svg {
+  max-width: none;
+  max-height: none;
+}
+.leaflet-container {
+  @apply bg-neutral-900 font-sans;
+}
+
+.map-pin {
+  @apply flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-neutral-900 text-xs font-bold text-white shadow;
+}
+.map-pin-camera {
+  @apply bg-sky-600;
+}
+.map-pin-calibration {
+  @apply bg-amber-500 text-black;
+}
