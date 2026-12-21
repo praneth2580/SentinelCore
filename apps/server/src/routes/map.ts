@@ -1,5 +1,7 @@
 import { Router } from "express";
-import { requireRole } from "../auth/middleware.js";
+import { audit } from "../audit.js";
+import { cameraScope } from "../auth/access.js";
+import { requirePermission } from "../auth/middleware.js";
 import { pool } from "../db.js";
 import { isLat, isLng, validTileUrl } from "../geo-validation.js";
 
@@ -8,18 +10,20 @@ export const mapRouter = Router();
 const SETTINGS_COLUMNS = "center_lat, center_lng, zoom, tile_url, tile_attribution";
 
 /** Map settings plus every camera's calibration, for drawing cameras and their coverage. */
-mapRouter.get("/", async (_req, res) => {
+mapRouter.get("/", requirePermission("map.view", "cameras.calibrate"), async (req, res) => {
   const [{ rows: settings }, { rows: calibrations }] = await Promise.all([
     pool.query(`SELECT ${SETTINGS_COLUMNS} FROM map_settings`),
     pool.query(
       `SELECT k.camera_id, k.image_points, k.map_points, k.camera_lat, k.camera_lng
-         FROM camera_calibrations k JOIN cameras c ON c.id = k.camera_id`,
+         FROM camera_calibrations k JOIN cameras c ON c.id = k.camera_id
+        WHERE ($1::uuid[] IS NULL OR c.id = ANY($1))`,
+      [cameraScope(req.user!)],
     ),
   ]);
   res.json({ settings: settings[0] ?? null, calibrations });
 });
 
-mapRouter.put("/", requireRole("operator"), async (req, res) => {
+mapRouter.put("/", requirePermission("map.manage"), async (req, res) => {
   const { center_lat, center_lng, zoom, tile_url, tile_attribution } = req.body ?? {};
   if (!isLat(center_lat) || !isLng(center_lng)) {
     res.status(400).json({ error: "center_lat and center_lng must be valid coordinates" });
@@ -52,5 +56,6 @@ mapRouter.put("/", requireRole("operator"), async (req, res) => {
      RETURNING ${SETTINGS_COLUMNS}`,
     [center_lat, center_lng, zoom, tile_url ?? null, tile_attribution ?? null],
   );
+  await audit(req.user, "map.settings_updated", { type: "map" }, { center_lat, center_lng, zoom });
   res.json(rows[0]);
 });

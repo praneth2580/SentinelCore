@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { Router } from "express";
+import { can, canSeeCamera, loadActiveUser } from "../auth/access.js";
 import { verifyMediaToken } from "../auth/media-tokens.js";
 import { config, INTERNAL_USER } from "../config.js";
 import { pool } from "../db.js";
@@ -38,9 +39,10 @@ mediamtxAuthRouter.post("/mediamtx/auth", async (req, res) => {
     const token = new URLSearchParams(query ?? "").get("st");
     const userId = token ? verifyMediaToken(token, path) : null;
     if (userId) {
-      // Tokens of deleted users stop working straight away.
-      const { rowCount } = await pool.query("SELECT 1 FROM users WHERE id = $1", [userId]);
-      if (rowCount) {
+      // Checked live, so deleted, disabled or expired users and removed rights stop working straight away.
+      const viewer = await loadActiveUser(userId);
+      const { rows } = await pool.query<{ id: string }>("SELECT id FROM cameras WHERE stream_path = $1", [path]);
+      if (viewer && rows[0] && can(viewer, "live.view") && canSeeCamera(viewer, rows[0].id)) {
         res.sendStatus(200);
         return;
       }

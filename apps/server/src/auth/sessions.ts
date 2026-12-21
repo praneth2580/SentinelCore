@@ -1,16 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { config } from "../config.js";
 import { pool } from "../db.js";
+import { loadActiveUserBySession, type AuthUser } from "./access.js";
 
 export const SESSION_COOKIE = "sc_session";
-
-export type Role = "viewer" | "operator" | "admin";
-export type AuthUser = { id: string; username: string; role: Role };
-
-const ROLE_RANK: Record<Role, number> = { viewer: 0, operator: 1, admin: 2 };
-export function hasRole(user: AuthUser, minimum: Role): boolean {
-  return ROLE_RANK[user.role] >= ROLE_RANK[minimum];
-}
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -25,21 +18,17 @@ export async function createSession(userId: string): Promise<{ token: string; ex
   return { token, expiresAt };
 }
 
+/** The signed-in user, or null if the session is unknown, expired, or the account is disabled or expired. */
 export async function getSessionUser(token: string | undefined): Promise<AuthUser | null> {
   if (!token) return null;
-  const { rows } = await pool.query<AuthUser>(
-    `SELECT u.id, u.username, u.role
-       FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = $1 AND s.expires_at > now()`,
-    [hashToken(token)],
-  );
-  return rows[0] ?? null;
+  return loadActiveUserBySession(hashToken(token));
 }
 
 export async function deleteSession(token: string): Promise<void> {
   await pool.query("DELETE FROM sessions WHERE token_hash = $1", [hashToken(token)]);
 }
 
+/** Signs a user out everywhere except, optionally, the session with keepToken. */
 export async function deleteOtherSessions(userId: string, keepToken?: string): Promise<void> {
   await pool.query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2", [
     userId, keepToken ? hashToken(keepToken) : "",

@@ -30,6 +30,7 @@ export const config = {
   mediamtxApiUrl: (process.env.MEDIAMTX_API_URL ?? "http://localhost:9997").replace(/\/$/, ""),
   mediamtxPlaybackUrl: (process.env.MEDIAMTX_PLAYBACK_URL ?? "http://localhost:9996").replace(/\/$/, ""),
   recordingRetentionDays: Number(process.env.RECORDING_RETENTION_DAYS ?? 7),
+  auditRetentionDays: Number(process.env.AUDIT_RETENTION_DAYS ?? 365),
 };
 
 // Username MediaMTX sees for internal clients (AI engine, backend), with internalApiToken as password.

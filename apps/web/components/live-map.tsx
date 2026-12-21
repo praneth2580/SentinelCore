@@ -5,7 +5,7 @@ import L from "leaflet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
 import { api } from "@/lib/api";
-import { hasRole, useAuth } from "@/lib/auth";
+import { can, useAuth } from "@/lib/auth";
 import { convexHull, type Point } from "@/lib/geo";
 import {
   DEFAULT_ATTRIBUTION, DEFAULT_TILE_URL, pinIcon, textNode, tileLayer, trackColour,
@@ -190,7 +190,7 @@ export default function LiveMap() {
     return () => clearInterval(timer);
   }, [clearTracks]);
 
-  const isOperator = hasRole(user, "operator");
+  const isOperator = can(user, "map.manage");
 
   return (
     <main className="flex flex-col gap-4 lg:flex-row">
@@ -198,7 +198,7 @@ export default function LiveMap() {
         {data && !data.settings && (
           <p className="mb-3 rounded-md border border-amber-700 bg-amber-950 px-3 py-2 text-sm text-amber-200">
             The map isn&apos;t set up yet.{" "}
-            {isOperator ? "Zoom to your site and save it under Map settings." : "Ask an operator to set it up."}
+            {isOperator ? "Zoom to your site and save it under Map settings." : "Ask an Administrator to set it up."}
           </p>
         )}
         <div ref={containerRef} className="h-[70vh] w-full overflow-hidden rounded-lg border border-neutral-800" />

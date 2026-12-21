@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
-import { getSessionUser, hasRole, parseCookies, SESSION_COOKIE, type AuthUser, type Role } from "./sessions.js";
+import { can, type AuthUser, type Permission } from "./access.js";
+import { getSessionUser, parseCookies, SESSION_COOKIE } from "./sessions.js";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -23,14 +24,23 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   next();
 }
 
-export function requireRole(minimum: Role) {
+/** Allows the request if the user has any of these rights (Administrators have all). */
+export function requirePermission(...permissions: Permission[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (!req.user || !hasRole(req.user, minimum)) {
-      res.status(403).json({ error: `requires the ${minimum} role` });
+    if (!req.user || !permissions.some((p) => can(req.user!, p))) {
+      res.status(403).json({ error: "you don't have permission to do this" });
       return;
     }
     next();
   };
+}
+
+export function requireAdministrator(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user?.is_administrator) {
+    res.status(403).json({ error: "only Administrators can do this" });
+    return;
+  }
+  next();
 }
 
 /**

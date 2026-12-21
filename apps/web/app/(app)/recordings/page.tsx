@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Timeline } from "@/components/timeline";
 import { Card, ErrorText, Field, Input, Select } from "@/components/ui";
 import { api } from "@/lib/api";
+import { can, Gate, useAuth } from "@/lib/auth";
 import type { Camera, RecordingSpan, SentinelEvent } from "@/lib/types";
 
 // Each request streams this many seconds; playback continues into the next chunk automatically.
@@ -33,6 +34,16 @@ function resolveStart(time: Date, spans: RecordingSpan[]): Date | null {
 }
 
 export default function RecordingsPage() {
+  return (
+    <Gate anyOf={["recordings.view"]}>
+      <Recordings />
+    </Gate>
+  );
+}
+
+function Recordings() {
+  const { user } = useAuth();
+  const showEvents = can(user, "events.view");
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [cameraId, setCameraId] = useState("");
   const [date, setDate] = useState(todayString);
@@ -62,16 +73,19 @@ export default function RecordingsPage() {
     const range = `start=${dayStart.toISOString()}&end=${dayEnd.toISOString()}`;
     Promise.all([
       api<RecordingSpan[]>(`/cameras/${cameraId}/recordings?${range}`),
-      api<SentinelEvent[]>(
-        `/events?camera_id=${cameraId}&from=${dayStart.toISOString()}&to=${dayEnd.toISOString()}&limit=1000`,
-      ),
+      // Event markers on the timeline need the events right.
+      showEvents
+        ? api<SentinelEvent[]>(
+          `/events?camera_id=${cameraId}&from=${dayStart.toISOString()}&to=${dayEnd.toISOString()}&limit=1000`,
+        )
+        : Promise.resolve([]),
     ])
       .then(([spanList, eventList]) => {
         setSpans(spanList);
         setEvents(eventList);
       })
       .catch((err: Error) => setError(err.message));
-  }, [cameraId, dayStart, dayEnd]);
+  }, [cameraId, dayStart, dayEnd, showEvents]);
 
   const seek = useCallback((time: Date) => {
     const start = resolveStart(time, spans);

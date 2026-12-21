@@ -2,8 +2,9 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Router, type Request } from "express";
 import { createMediaToken } from "../auth/media-tokens.js";
-import { requireRole } from "../auth/middleware.js";
-import { hasRole } from "../auth/sessions.js";
+import { audit } from "../audit.js";
+import { can, cameraScope, canSeeCamera } from "../auth/access.js";
+import { requirePermission } from "../auth/middleware.js";
 import { pool } from "../db.js";
 import { isLat, isLng, validateCalibration } from "../geo-validation.js";
 import { fetchPlayback, listRecordings, MediaMtxError } from "../mediamtx/client.js";
@@ -51,28 +52,39 @@ function maskSource(source: string): string {
 }
 
 /** What a client may see. Operators also get the masked source URL. */
+/** What a client may see: live-view tokens need live.view, the masked URL needs cameras.manage. */
 function present(camera: CameraRow, req: Request) {
   const { source_url, ...rest } = camera;
   return {
     ...rest,
     // Lets the browser open this camera's live stream from MediaMTX.
-    media_token: createMediaToken(camera.stream_path, req.user!.id),
-    ...(hasRole(req.user!, "operator") ? { source_url_masked: maskSource(source_url) } : {}),
+    ...(can(req.user!, "live.view") ? { media_token: createMediaToken(camera.stream_path, req.user!.id) } : {}),
+    ...(can(req.user!, "cameras.manage") ? { source_url_masked: maskSource(source_url) } : {}),
   };
 }
 
-async function findCamera(id: unknown): Promise<CameraRow | null> {
+/** The camera, if it exists and this user may see it. Others get 404, so ids don't leak. */
+async function findCamera(id: unknown, req: Request): Promise<CameraRow | null> {
   if (!isUuid(id)) return null;
   const { rows } = await pool.query<CameraRow>("SELECT * FROM cameras WHERE id = $1", [id]);
-  return rows[0] ?? null;
+  const camera = rows[0];
+  return camera && canSeeCamera(req.user!, camera.id) ? camera : null;
 }
 
+/** Cameras this user may see (by their user type's camera access). */
 camerasRouter.get("/", async (req, res) => {
-  const { rows } = await pool.query<CameraRow>("SELECT * FROM cameras ORDER BY name");
+  const { rows } = await pool.query<CameraRow>(
+    "SELECT * FROM cameras WHERE ($1::uuid[] IS NULL OR id = ANY($1)) ORDER BY name",
+    [cameraScope(req.user!)],
+  );
   res.json(rows.map((camera) => present(camera, req)));
 });
 
-camerasRouter.post("/", requireRole("operator"), async (req, res) => {
+camerasRouter.post("/", requirePermission("cameras.manage"), async (req, res) => {
+  if (cameraScope(req.user!) !== null) {
+    res.status(403).json({ error: "adding cameras needs access to all cameras" });
+    return;
+  }
   const { name, source_url, stream_path, record = false } = req.body ?? {};
   if (typeof name !== "string" || !name.trim()) {
     res.status(400).json({ error: "name is required" });
@@ -100,11 +112,13 @@ camerasRouter.post("/", requireRole("operator"), async (req, res) => {
     [name.trim(), source_url, stream_path, record],
   );
   void syncCameras();
+  await audit(req.user, "camera.created", { type: "camera", id: rows[0].id, label: rows[0].name },
+              { stream_path, record });
   res.status(201).json(present(rows[0], req));
 });
 
-camerasRouter.patch("/:id", requireRole("operator"), async (req, res) => {
-  const camera = await findCamera(req.params.id);
+camerasRouter.patch("/:id", requirePermission("cameras.manage"), async (req, res) => {
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
@@ -133,11 +147,15 @@ camerasRouter.patch("/:id", requireRole("operator"), async (req, res) => {
     [camera.id, name?.trim() ?? null, source_url ?? null, enabled ?? null, record ?? null],
   );
   void syncCameras();
+  await audit(req.user, "camera.updated", { type: "camera", id: camera.id, label: rows[0].name }, {
+    fields: Object.entries({ name, source_url, enabled, record }).filter(([, v]) => v !== undefined).map(([k]) => k),
+    ...(enabled !== undefined ? { enabled } : {}), ...(record !== undefined ? { record } : {}),
+  });
   res.json(present(rows[0], req));
 });
 
-camerasRouter.delete("/:id", requireRole("operator"), async (req, res) => {
-  const camera = await findCamera(req.params.id);
+camerasRouter.delete("/:id", requirePermission("cameras.manage"), async (req, res) => {
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
@@ -146,12 +164,13 @@ camerasRouter.delete("/:id", requireRole("operator"), async (req, res) => {
   await pool.query("DELETE FROM cameras WHERE id = $1", [camera.id]);
   deleteSnapshot(camera.id);
   void syncCameras();
+  await audit(req.user, "camera.deleted", { type: "camera", id: camera.id, label: camera.name });
   res.status(204).end();
 });
 
 /** Recorded time spans: ?start=ISO&end=ISO (default: last 24 hours, at most 7 days). */
-camerasRouter.get("/:id/recordings", async (req, res) => {
-  const camera = await findCamera(req.params.id);
+camerasRouter.get("/:id/recordings", requirePermission("recordings.view"), async (req, res) => {
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
@@ -172,8 +191,8 @@ camerasRouter.get("/:id/recordings", async (req, res) => {
 });
 
 /** Streams recorded video as MP4: ?start=ISO&duration=seconds (default 600, max 3600). */
-camerasRouter.get("/:id/playback", async (req, res) => {
-  const camera = await findCamera(req.params.id);
+camerasRouter.get("/:id/playback", requirePermission("recordings.view"), async (req, res) => {
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
@@ -207,6 +226,8 @@ camerasRouter.get("/:id/playback", async (req, res) => {
     res.status(502).json({ error: `recording server returned ${upstream.status}` });
     return;
   }
+  await audit(req.user, "recording.viewed", { type: "camera", id: camera.id, label: camera.name },
+              { start: start.toISOString(), duration_seconds: duration });
   res.setHeader("content-type", upstream.headers.get("content-type") ?? "video/mp4");
   res.setHeader("cache-control", "no-store");
   await pipeline(Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream), res).catch(() => {
@@ -215,8 +236,8 @@ camerasRouter.get("/:id/playback", async (req, res) => {
 });
 
 /** Latest still frame (JPEG) from the AI engine, for calibration. */
-camerasRouter.get("/:id/snapshot", async (req, res) => {
-  const camera = await findCamera(req.params.id);
+camerasRouter.get("/:id/snapshot", requirePermission("live.view", "cameras.calibrate"), async (req, res) => {
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
@@ -233,7 +254,7 @@ camerasRouter.get("/:id/snapshot", async (req, res) => {
 });
 
 camerasRouter.get("/:id/calibration", async (req, res) => {
-  const camera = await findCamera(req.params.id);
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
@@ -245,8 +266,8 @@ camerasRouter.get("/:id/calibration", async (req, res) => {
   res.json(rows[0] ?? null);
 });
 
-camerasRouter.put("/:id/calibration", requireRole("operator"), async (req, res) => {
-  const camera = await findCamera(req.params.id);
+camerasRouter.put("/:id/calibration", requirePermission("cameras.calibrate"), async (req, res) => {
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
@@ -274,15 +295,18 @@ camerasRouter.put("/:id/calibration", requireRole("operator"), async (req, res) 
      RETURNING image_points, map_points, camera_lat, camera_lng, updated_at`,
     [camera.id, JSON.stringify(image_points), JSON.stringify(map_points), camera_lat, camera_lng],
   );
+  await audit(req.user, "camera.calibrated", { type: "camera", id: camera.id, label: camera.name },
+              { points: image_points.length });
   res.json(rows[0]);
 });
 
-camerasRouter.delete("/:id/calibration", requireRole("operator"), async (req, res) => {
-  const camera = await findCamera(req.params.id);
+camerasRouter.delete("/:id/calibration", requirePermission("cameras.calibrate"), async (req, res) => {
+  const camera = await findCamera(req.params.id, req);
   if (!camera) {
     res.status(404).json({ error: "camera not found" });
     return;
   }
   await pool.query("DELETE FROM camera_calibrations WHERE camera_id = $1", [camera.id]);
+  await audit(req.user, "camera.calibration_removed", { type: "camera", id: camera.id, label: camera.name });
   res.status(204).end();
 });

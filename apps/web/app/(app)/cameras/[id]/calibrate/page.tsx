@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { RoleGate } from "@/lib/auth";
+import { Gate } from "@/lib/auth";
 
 // Leaflet needs the browser, so the calibrator is never rendered on the server.
 const Calibrator = dynamic(() => import("@/components/calibrator"), {
@@ -13,8 +13,8 @@ const Calibrator = dynamic(() => import("@/components/calibrator"), {
 export default function CalibratePage() {
   const { id } = useParams<{ id: string }>();
   return (
-    <RoleGate minimum="operator">
+    <Gate anyOf={["cameras.calibrate"]}>
       <Calibrator cameraId={id} />
-    </RoleGate>
+    </Gate>
   );
 }

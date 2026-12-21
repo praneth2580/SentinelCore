@@ -66,7 +66,7 @@ Internet connectivity is optional for external notifications. Local surveillance
 - Self-hosted architecture.
 - Local video and event storage.
 - Secure authentication.
-- Role-based access control.
+- User types with custom rights and per-camera access; account expiry and an audit log.
 - Multiple user support.
 - Configurable recording retention.
 - Secure remote access through VPN.
@@ -167,18 +167,58 @@ How the pieces talk to each other:
 - **The live map**: the AI engine detects people, projects where they stand onto the map using each camera's calibration, merges sightings from overlapping cameras, and posts positions about 5 times a second. The backend relays them to dashboards over Socket.IO and doesn't store them.
 - **Recordings** are written by MediaMTX, per camera, in 10-minute fMP4 segments, and deleted after `RECORDING_RETENTION_DAYS`. The backend lists them and streams them to the Recordings page through MediaMTX's playback server.
 
-## 👥 Users and Roles
+## 👥 Users, User Types and Rights
 
-| Role | Can |
+Each user has one **user type**. A user type is a named set of rights plus the cameras it can see. Administrators manage both on the **Users** page.
+
+| Right | Allows |
 | --- | --- |
-| viewer | Watch live video, recordings and events; change their own password |
-| operator | Everything a viewer can, plus add, edit, enable, disable and delete cameras |
-| admin | Everything an operator can, plus manage users |
+| Watch live video | The live camera grid |
+| See events | The event feed, and event markers on recordings |
+| See the live map | People moving on the map |
+| Watch recordings | The Recordings page |
+| Add, edit and delete cameras | The Cameras page |
+| Calibrate cameras on the map | Placing cameras on the map |
+| Change map settings | The map's centre, zoom and tiles |
+| See the audit log | The Audit log page |
 
-The first admin is created on first start from `ADMIN_USERNAME` and `ADMIN_PASSWORD`. Add everyone else on the **Settings** page.
+Starting user types:
+
+| Type | Rights |
+| --- | --- |
+| **Administrator** | Built in and can't be edited. Has every right and every camera, and is the only type that can manage users and user types. |
+| Operator | Watch and see everything; manage and calibrate cameras; change map settings |
+| Viewer | Watch live video and recordings; see events and the map |
+
+Administrators can edit Operator and Viewer, and add their own types, for example *Night guard* or *Front desk*.
+
+**Camera access.** A user type sees either all cameras (including ones added later) or only the cameras it lists. The limit covers:
+
+- live video (MediaMTX checks it on every connection);
+- recordings;
+- events;
+- people on the map (a person is shown only if one of the type's cameras sees them).
+
+**Accounts** have:
+
+- a full name, email and phone (users can edit their own on the **Account** page);
+- a *disabled* switch, which blocks sign-in and signs the user out at once;
+- an optional expiry date, after which the user can't sign in.
+
+The last active Administrator can't be disabled, expired, demoted or deleted.
+
+**Audit log.** The audit log records:
+
+- sign-ins, including failed and refused ones, sign-outs and password changes;
+- every change to users, user types, cameras, calibrations and map settings;
+- every recording that is watched.
+
+Administrators, and any type given the right, can review it on the **Audit log** page. Entries are kept for `AUDIT_RETENTION_DAYS` (default 365).
+
+The first Administrator is created on first start from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 
 - Passwords are hashed with scrypt.
-- Sessions are httpOnly cookies, stored hashed in the database.
+- Sessions are httpOnly cookies, stored hashed in the database. Rights are re-checked on every request.
 - Failed logins are limited to 10 per username per 15 minutes.
 - Changing or resetting a password signs that user out on their other devices.
 

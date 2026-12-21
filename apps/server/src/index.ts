@@ -1,13 +1,16 @@
 import { createServer } from "node:http";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { bootstrapAdmin } from "./auth/bootstrap.js";
-import { requireAuth, requireJsonForWrites, requireRole } from "./auth/middleware.js";
+import { PERMISSIONS } from "./auth/access.js";
+import { requireAdministrator, requireAuth, requireJsonForWrites, requirePermission } from "./auth/middleware.js";
 import { deleteExpiredSessions } from "./auth/sessions.js";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { startCameraSync } from "./mediamtx/sync.js";
 import { migrate } from "./migrate.js";
-import { initRealtime } from "./realtime.js";
+import { initRealtime, refreshConnectedUsers } from "./realtime.js";
+import { deleteOldAuditEntries } from "./audit.js";
+import { auditRouter } from "./routes/audit.js";
 import { authRouter } from "./routes/auth.js";
 import { camerasRouter } from "./routes/cameras.js";
 import { eventsRouter } from "./routes/events.js";
@@ -15,6 +18,7 @@ import { healthRouter } from "./routes/health.js";
 import { internalRouter } from "./routes/internal.js";
 import { mapRouter } from "./routes/map.js";
 import { mediamtxAuthRouter } from "./routes/mediamtx-auth.js";
+import { userTypesRouter } from "./routes/user-types.js";
 import { usersRouter } from "./routes/users.js";
 
 const app = express();
@@ -31,10 +35,15 @@ const api = express.Router();
 api.use(requireJsonForWrites);
 api.use("/auth", authRouter);
 api.use(requireAuth);
+api.get("/permissions", (_req, res) => {
+  res.json(PERMISSIONS);
+});
 api.use("/cameras", camerasRouter);
-api.use("/events", eventsRouter);
+api.use("/events", requirePermission("events.view"), eventsRouter);
 api.use("/map", mapRouter);
-api.use("/users", requireRole("admin"), usersRouter);
+api.use("/users", requireAdministrator, usersRouter);
+api.use("/user-types", requireAdministrator, userTypesRouter);
+api.use("/audit", requirePermission("audit.view"), auditRouter);
 api.use((_req, res) => {
   res.status(404).json({ error: "not found" });
 });
@@ -56,6 +65,9 @@ httpServer.listen(config.port, () => {
 });
 startCameraSync();
 setInterval(() => void deleteExpiredSessions().catch(console.error), 60 * 60 * 1000).unref();
+// Picks up accounts that expired while connected.
+setInterval(() => void refreshConnectedUsers().catch(console.error), 60 * 1000).unref();
+setInterval(() => void deleteOldAuditEntries(config.auditRetentionDays).catch(console.error), 24 * 60 * 60 * 1000).unref();
 
 async function shutdown(): Promise<void> {
   httpServer.close();

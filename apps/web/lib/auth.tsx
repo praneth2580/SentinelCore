@@ -3,15 +3,18 @@
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, ApiError } from "./api";
-import type { Role, User } from "./types";
+import type { Permission, User } from "./types";
 
-const ROLE_RANK: Record<Role, number> = { viewer: 0, operator: 1, admin: 2 };
-
-export function hasRole(user: User | null, minimum: Role): boolean {
-  return !!user && ROLE_RANK[user.role] >= ROLE_RANK[minimum];
+/** Mirrors the backend: Administrators have every right. The backend enforces it; this only hides UI. */
+export function can(user: User | null, permission: Permission): boolean {
+  return !!user && (user.is_administrator || user.permissions.includes(permission));
 }
 
-type AuthContextValue = { user: User; logout: () => Promise<void> };
+export function canAny(user: User | null, permissions: Permission[]): boolean {
+  return permissions.some((p) => can(user, p));
+}
+
+type AuthContextValue = { user: User; logout: () => Promise<void>; reload: () => void };
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function useAuth(): AuthContextValue {
@@ -27,7 +30,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api<User>("/auth/me")
       .then(setUser)
       .catch((err) => {
@@ -39,6 +42,8 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
       });
   }, [router, pathname]);
 
+  useEffect(load, [load]);
+
   const logout = useCallback(async () => {
     await api("/auth/logout", { method: "POST" });
     router.replace("/login");
@@ -46,14 +51,16 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
 
   if (error) return <p className="p-6 text-red-400">Cannot reach the server: {error}</p>;
   if (!user) return <p className="p-6 text-neutral-500">Loading…</p>;
-  return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, logout, reload: load }}>{children}</AuthContext.Provider>;
 }
 
-/** Shows children only to users with at least this role. */
-export function RoleGate({ minimum, children }: { minimum: Role; children: React.ReactNode }) {
+/** Shows children only to users with any of these rights, or only to Administrators. */
+export function Gate({ anyOf, administrator, children }:
+  { anyOf?: Permission[]; administrator?: boolean; children: React.ReactNode }) {
   const { user } = useAuth();
-  if (!hasRole(user, minimum)) {
-    return <p className="text-neutral-400">You need the {minimum} role to see this page.</p>;
+  const allowed = administrator ? user.is_administrator : canAny(user, anyOf ?? []);
+  if (!allowed) {
+    return <p className="text-neutral-400">You don&apos;t have access to this page. Ask an Administrator if you need it.</p>;
   }
   return <>{children}</>;
 }

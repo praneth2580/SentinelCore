@@ -1,10 +1,62 @@
-export type Role = "viewer" | "operator" | "admin";
+export type Permission =
+  | "live.view" | "events.view" | "map.view" | "recordings.view"
+  | "cameras.manage" | "cameras.calibrate" | "map.manage" | "audit.view";
 
+export type PermissionInfo = { key: Permission; label: string; group: string };
+
+/** The signed-in user (GET /api/auth/me). */
 export type User = {
   id: string;
   username: string;
-  role: Role;
-  created_at?: string;
+  full_name: string | null;
+  email?: string | null;
+  phone?: string | null;
+  expires_at?: string | null;
+  type_id: string;
+  type_name: string;
+  is_administrator: boolean;
+  permissions: Permission[];
+  camera_ids: string[] | null; // null = all cameras
+};
+
+/** A user as Administrators manage them (GET /api/users). */
+export type ManagedUser = {
+  id: string;
+  username: string;
+  full_name: string | null;
+  email: string | null;
+  phone: string | null;
+  disabled: boolean;
+  expired: boolean;
+  expires_at: string | null;
+  last_login_at: string | null;
+  created_at: string;
+  user_type_id: string;
+  user_type_name: string;
+  is_administrator: boolean;
+};
+
+export type UserType = {
+  id: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  all_cameras: boolean;
+  is_administrator: boolean;
+  camera_ids: string[];
+  user_count: number;
+};
+
+export type AuditEntry = {
+  id: string;
+  at: string;
+  user_id: string | null;
+  username: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  target_label: string | null;
+  details: Record<string, unknown>;
 };
 
 export type CameraStatus = "unknown" | "online" | "offline";
@@ -17,7 +69,7 @@ export type Camera = {
   record: boolean;
   status: CameraStatus;
   created_at: string;
-  media_token: string;
+  media_token?: string;     // only with the live.view right
   source_url_masked?: string; // operators and admins only
 };
 

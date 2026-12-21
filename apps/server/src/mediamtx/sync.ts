@@ -1,3 +1,4 @@
+import { canSeeCamera } from "../auth/access.js";
 import { pool } from "../db.js";
 import { recordEvent } from "../events.js";
 import { broadcast } from "../realtime.js";
@@ -106,7 +107,7 @@ async function updateStatuses(cameras: CameraRow[], justAdded: Set<string>): Pro
     if (status === camera.status) continue;
 
     await pool.query("UPDATE cameras SET status = $1, updated_at = now() WHERE id = $2", [status, camera.id]);
-    broadcast("camera:status", { id: camera.id, status });
+    broadcast("camera:status", { id: camera.id, status }, (user) => canSeeCamera(user, camera.id));
 
     // Only real transitions become events, not first contact after startup or enabling.
     if (camera.status !== "unknown" && status !== "unknown") {

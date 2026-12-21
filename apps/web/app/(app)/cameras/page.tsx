@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Card, ErrorText, Field, Input, StatusDot } from "@/components/ui";
 import { api } from "@/lib/api";
-import { RoleGate } from "@/lib/auth";
+import { can, Gate, useAuth } from "@/lib/auth";
 import { useSocketEvent } from "@/lib/socket";
 import type { Camera, CameraStatus } from "@/lib/types";
 
@@ -63,6 +63,9 @@ function AddCameraForm({ onAdded }: { onAdded: () => void }) {
 }
 
 function CameraRow({ camera, onChanged }: { camera: Camera; onChanged: () => void }) {
+  const { user } = useAuth();
+  const manage = can(user, "cameras.manage");
+  const calibrate = can(user, "cameras.calibrate");
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(camera.name);
   const [source, setSource] = useState("");
@@ -96,9 +99,10 @@ function CameraRow({ camera, onChanged }: { camera: Camera; onChanged: () => voi
         <div className="min-w-48 flex-1">
           <div className="font-medium">{camera.name}</div>
           <div className="text-xs text-neutral-500">
-            /{camera.stream_path} · {camera.source_url_masked}
+            /{camera.stream_path}{camera.source_url_masked ? ` · ${camera.source_url_masked}` : ""}
           </div>
         </div>
+        {manage && <>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={camera.enabled} onChange={(e) => void update({ enabled: e.target.checked })} />
           Enabled
@@ -107,19 +111,20 @@ function CameraRow({ camera, onChanged }: { camera: Camera; onChanged: () => voi
           <input type="checkbox" checked={camera.record} onChange={(e) => void update({ record: e.target.checked })} />
           Record
         </label>
-        <Link href={`/cameras/${camera.id}/calibrate`}
+        </>}
+        {calibrate && <Link href={`/cameras/${camera.id}/calibrate`}
               className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm font-medium hover:bg-neutral-800">
           Calibrate on map
-        </Link>
-        <Button onClick={() => setEditing((v) => !v)}>{editing ? "Cancel" : "Edit"}</Button>
-        {confirmDelete ? (
+        </Link>}
+        {manage && <Button onClick={() => setEditing((v) => !v)}>{editing ? "Cancel" : "Edit"}</Button>}
+        {manage && (confirmDelete ? (
           <span className="flex gap-2">
             <Button variant="danger" onClick={() => void remove()}>Delete camera and its events</Button>
             <Button onClick={() => setConfirmDelete(false)}>Keep</Button>
           </span>
         ) : (
           <Button onClick={() => setConfirmDelete(true)}>Delete</Button>
-        )}
+        ))}
       </div>
       {editing && (
         <form
@@ -142,6 +147,9 @@ function CameraRow({ camera, onChanged }: { camera: Camera; onChanged: () => voi
 }
 
 function CamerasManager() {
+  const { user } = useAuth();
+  // Adding cameras needs the right and access to all cameras (a new camera isn't in any camera list yet).
+  const canAdd = can(user, "cameras.manage") && (user.is_administrator || user.camera_ids === null);
   const [cameras, setCameras] = useState<Camera[] | null>(null);
   const [error, setError] = useState("");
 
@@ -161,17 +169,19 @@ function CamerasManager() {
         {cameras?.length === 0 && <p className="text-sm text-neutral-500">No cameras yet.</p>}
         <ul>{cameras?.map((camera) => <CameraRow key={camera.id} camera={camera} onChanged={load} />)}</ul>
       </Card>
-      <Card title="Add a camera">
-        <AddCameraForm onAdded={load} />
-      </Card>
+      {canAdd && (
+        <Card title="Add a camera">
+          <AddCameraForm onAdded={load} />
+        </Card>
+      )}
     </div>
   );
 }
 
 export default function CamerasPage() {
   return (
-    <RoleGate minimum="operator">
+    <Gate anyOf={["cameras.manage", "cameras.calibrate"]}>
       <CamerasManager />
-    </RoleGate>
+    </Gate>
   );
 }

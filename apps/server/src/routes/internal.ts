@@ -3,7 +3,8 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { config } from "../config.js";
 import { pool } from "../db.js";
 import { recordEvent } from "../events.js";
-import { broadcast } from "../realtime.js";
+import { can, canSeeCamera } from "../auth/access.js";
+import { broadcastEach } from "../realtime.js";
 import { saveSnapshot } from "../snapshots.js";
 import { isUuid } from "../validation.js";
 
@@ -75,10 +76,12 @@ internalRouter.post("/tracks", (req, res) => {
     res.status(400).json({ error: "tracks must be an array of {id, lat, lng, speed, heading, camera_ids}" });
     return;
   }
-  broadcast("tracks:update", {
-    at: new Date().toISOString(),
-    tracks: tracks.map(({ id, lat, lng, speed, heading, camera_ids }) => ({ id, lat, lng, speed, heading, camera_ids })),
-  });
+  const at = new Date().toISOString();
+  const clean = tracks.map(({ id, lat, lng, speed, heading, camera_ids }) => ({ id, lat, lng, speed, heading, camera_ids }));
+  // Each user sees only people seen by cameras they have access to.
+  broadcastEach("tracks:update", (user) => (can(user, "map.view")
+    ? { at, tracks: clean.filter((t) => t.camera_ids.some((c) => canSeeCamera(user, c))) }
+    : null));
   res.status(204).end();
 });
 

@@ -11,7 +11,7 @@ import { StatusDot } from "./ui";
 const TOKEN_REFRESH_MS = 6 * 60 * 60 * 1000;
 
 function liveUrl(camera: Camera): string {
-  const query = new URLSearchParams({ st: camera.media_token, muted: "true", autoplay: "true" });
+  const query = new URLSearchParams({ st: camera.media_token ?? "", muted: "true", autoplay: "true" });
   return `${mediamtxWebrtcUrl()}/${camera.stream_path}/?${query}`;
 }
 

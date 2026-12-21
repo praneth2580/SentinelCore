@@ -2,17 +2,26 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { hasRole, useAuth } from "@/lib/auth";
-import type { Role } from "@/lib/types";
+import { canAny, useAuth } from "@/lib/auth";
+import type { Permission, User } from "@/lib/types";
 import { Button } from "./ui";
 
-const LINKS: { href: string; label: string; minimum: Role }[] = [
-  { href: "/", label: "Live", minimum: "viewer" },
-  { href: "/map", label: "Map", minimum: "viewer" },
-  { href: "/recordings", label: "Recordings", minimum: "viewer" },
-  { href: "/cameras", label: "Cameras", minimum: "operator" },
-  { href: "/settings", label: "Settings", minimum: "viewer" },
+type NavLink = { href: string; label: string; anyOf?: Permission[]; administrator?: boolean };
+
+const LINKS: NavLink[] = [
+  { href: "/", label: "Live", anyOf: ["live.view", "events.view"] },
+  { href: "/map", label: "Map", anyOf: ["map.view"] },
+  { href: "/recordings", label: "Recordings", anyOf: ["recordings.view"] },
+  { href: "/cameras", label: "Cameras", anyOf: ["cameras.manage", "cameras.calibrate"] },
+  { href: "/users", label: "Users", administrator: true },
+  { href: "/audit", label: "Audit log", anyOf: ["audit.view"] },
+  { href: "/account", label: "Account" },
 ];
+
+function visible(link: NavLink, user: User): boolean {
+  if (link.administrator) return user.is_administrator;
+  return !link.anyOf || canAny(user, link.anyOf);
+}
 
 export function Nav() {
   const pathname = usePathname();
@@ -21,8 +30,8 @@ export function Nav() {
   return (
     <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-neutral-800 px-4 py-3">
       <span className="font-semibold">🛡️ SentinelCore</span>
-      <div className="flex gap-4 text-sm">
-        {LINKS.filter((link) => hasRole(user, link.minimum)).map((link) => {
+      <div className="flex flex-wrap gap-4 text-sm">
+        {LINKS.filter((link) => visible(link, user)).map((link) => {
           const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
           return (
             <Link key={link.href} href={link.href}
@@ -34,7 +43,7 @@ export function Nav() {
       </div>
       <div className="ml-auto flex items-center gap-3 text-sm">
         <span className="text-neutral-400">
-          {user.username} <span className="text-neutral-600">({user.role})</span>
+          {user.full_name || user.username} <span className="text-neutral-500">({user.type_name})</span>
         </span>
         <Button onClick={() => void logout()}>Sign out</Button>
       </div>

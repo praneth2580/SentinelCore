@@ -1,3 +1,4 @@
+import { can, canSeeCamera } from "./auth/access.js";
 import { pool } from "./db.js";
 import { broadcast } from "./realtime.js";
 
@@ -22,7 +23,7 @@ export async function recordEvent(event: NewEvent) {
     [event.camera_id, event.type, event.label ?? null, event.confidence ?? null, event.metadata ?? {}],
   );
   const stored = rows[0];
-  broadcast("event:new", stored);
+  broadcast("event:new", stored, (user) => can(user, "events.view") && canSeeCamera(user, stored.camera_id));
   // TODO: run notification rules (in-app, Web Push, Telegram) here.
   return stored;
 }
