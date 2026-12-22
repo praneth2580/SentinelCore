@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Button, Card, ErrorText, Field, Input, Select } from "@/components/ui";
+import { EditIcon, PlusIcon, SearchIcon, ShieldIcon } from "@/components/icons";
+import { Badge, Button, Card, ErrorText, Field, IconButton, Input, PageHeader, Select, table, Toggle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { Gate, useAuth } from "@/lib/auth";
 import type { Camera, ManagedUser, Permission, PermissionInfo, UserType } from "@/lib/types";
@@ -22,23 +23,13 @@ function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
 }
 
-function Badge({ tone, children }: { tone: "red" | "amber" | "green" | "neutral"; children: React.ReactNode }) {
-  const tones = {
-    red: "bg-red-950 text-red-300",
-    amber: "bg-amber-950 text-amber-300",
-    green: "bg-green-950 text-green-300",
-    neutral: "bg-neutral-800 text-neutral-300",
-  };
-  return <span className={`rounded px-1.5 py-0.5 text-xs ${tones[tone]}`}>{children}</span>;
-}
-
 function StatusBadge({ user }: { user: ManagedUser }) {
-  if (user.disabled) return <Badge tone="red">Disabled</Badge>;
-  if (user.expired) return <Badge tone="red">Expired</Badge>;
+  if (user.disabled) return <Badge tone="tally">Disabled</Badge>;
+  if (user.expired) return <Badge tone="tally">Expired</Badge>;
   if (user.expires_at && new Date(user.expires_at).getTime() - Date.now() < 7 * 86_400_000) {
-    return <Badge tone="amber">Expires {new Date(user.expires_at).toLocaleDateString()}</Badge>;
+    return <Badge tone="sodium">Expires {new Date(user.expires_at).toLocaleDateString()}</Badge>;
   }
-  return <Badge tone="green">Active</Badge>;
+  return <Badge tone="signal">Active</Badge>;
 }
 
 // ---- users ----
@@ -108,9 +99,9 @@ function UserEditor({ user, types, isSelf, onDone }:
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border border-neutral-700 bg-neutral-950 p-4">
-      <h3 className="font-medium">{user ? `Edit ${user.username}` : "Add a user"}</h3>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <form onSubmit={submit} className="flex animate-sheet flex-col gap-5 rounded-xl border border-bezel bg-console-raised/50 p-5">
+      <h3 className="font-display text-lg font-semibold tracking-wide">{user ? `Edit ${user.username}` : "Add a user"}</h3>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Username">
           <Input value={form.username} onChange={(e) => set("username", e.target.value)} required autoComplete="off" />
         </Field>
@@ -132,18 +123,16 @@ function UserEditor({ user, types, isSelf, onDone }:
             {form.expires && <Button type="button" onClick={() => set("expires", "")}>Never</Button>}
           </div>
         </Field>
-        <label className="flex items-center gap-2 self-end pb-2 text-sm">
-          <input type="checkbox" checked={form.disabled} disabled={isSelf}
-                 onChange={(e) => set("disabled", e.target.checked)} />
-          Disabled (can&apos;t sign in)
-        </label>
+        <div className="self-end pb-2">
+          <Toggle label="Disabled (can't sign in)" checked={form.disabled} disabled={isSelf} onChange={(v) => set("disabled", v)} />
+        </div>
       </div>
-      {isSelf && <p className="text-xs text-neutral-500">You can&apos;t change your own user type or disable yourself.</p>}
-      {user && form.password && <p className="text-xs text-amber-400">Setting a password signs {user.username} out everywhere.</p>}
+      {isSelf && <p className="text-xs text-haze">You can&apos;t change your own user type or disable yourself.</p>}
+      {user && form.password && <p className="text-xs text-sodium">Setting a password signs {user.username} out everywhere.</p>}
       <ErrorText>{error}</ErrorText>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary">{user ? "Save" : "Add user"}</Button>
-        <Button type="button" onClick={() => onDone(false)}>Cancel</Button>
+        <Button type="submit" variant="primary">{user ? "Save changes" : "Add user"}</Button>
+        <Button type="button" variant="ghost" onClick={() => onDone(false)}>Cancel</Button>
         {user && !isSelf && (
           <span className="ml-auto flex gap-2">
             {confirmDelete ? (
@@ -152,7 +141,7 @@ function UserEditor({ user, types, isSelf, onDone }:
                 <Button type="button" onClick={() => setConfirmDelete(false)}>Keep</Button>
               </>
             ) : (
-              <Button type="button" onClick={() => setConfirmDelete(true)}>Delete…</Button>
+              <Button type="button" variant="ghost" className="hover:text-[#ff8d90]" onClick={() => setConfirmDelete(true)}>Delete user</Button>
             )}
           </span>
         )}
@@ -187,48 +176,67 @@ function UsersTab({ types }: { types: UserType[] }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Input placeholder="Search users" value={filter} onChange={(e) => setFilter(e.target.value)} className="w-64" />
-        <Button variant="primary" className="ml-auto" onClick={() => setEditing("new")}>Add user</Button>
+        <div className="relative">
+          <SearchIcon size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-haze-dim" />
+          <Input placeholder="Search by name or email" value={filter} onChange={(e) => setFilter(e.target.value)} className="w-72 pl-9" aria-label="Search users" />
+        </div>
+        {editing !== "new" && (
+          <Button variant="primary" className="ml-auto" onClick={() => setEditing("new")}><PlusIcon size={17} />Add user</Button>
+        )}
       </div>
       {editing === "new" && <UserEditor user={null} types={types} isSelf={false} onDone={done} />}
       <ErrorText>{error}</ErrorText>
-      <div className="overflow-x-auto rounded-lg border border-neutral-800">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-neutral-900 text-neutral-400">
+      <div className={table.wrap}>
+        <table className={table.table}>
+          <thead className={table.head}>
             <tr>
-              <th className="px-3 py-2 font-medium">User</th>
-              <th className="px-3 py-2 font-medium">Type</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium">Contact</th>
-              <th className="px-3 py-2 font-medium">Last sign-in</th>
-              <th className="px-3 py-2" />
+              <th className={table.th}>User</th>
+              <th className={table.th}>Type</th>
+              <th className={table.th}>Status</th>
+              <th className={table.th}>Contact</th>
+              <th className={table.th}>Last sign-in</th>
+              <th className={table.th}><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             {shown.map((u) => (
               editing === u.id ? (
-                <tr key={u.id}><td colSpan={6} className="p-2">
+                <tr key={u.id}><td colSpan={6} className="p-3">
                   <UserEditor user={u} types={types} isSelf={u.id === me.id} onDone={done} />
                 </td></tr>
               ) : (
-                <tr key={u.id} className="border-t border-neutral-800">
-                  <td className="px-3 py-2">
-                    <div className="font-medium">{u.username} {u.id === me.id && <span className="text-neutral-500">(you)</span>}</div>
-                    {u.full_name && <div className="text-xs text-neutral-500">{u.full_name}</div>}
+                <tr key={u.id} className={table.row}>
+                  <td className={table.td}>
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-console-raised font-display font-semibold ring-1 ring-bezel-strong">
+                        {(u.full_name || u.username).slice(0, 1).toUpperCase()}
+                      </span>
+                      <div>
+                        <div className="font-medium text-phosphor">{u.full_name || u.username} {u.id === me.id && <span className="font-normal text-haze">(you)</span>}</div>
+                        <div className="text-xs text-haze">{u.username}</div>
+                      </div>
+                    </div>
                   </td>
-                  <td className="px-3 py-2">{u.user_type_name}</td>
-                  <td className="px-3 py-2"><StatusBadge user={u} /></td>
-                  <td className="px-3 py-2 text-xs text-neutral-400">
+                  <td className={table.td}>
+                    <span className="inline-flex items-center gap-1.5">
+                      {u.is_administrator && <ShieldIcon size={15} className="text-sodium" />}{u.user_type_name}
+                    </span>
+                  </td>
+                  <td className={table.td}><StatusBadge user={u} /></td>
+                  <td className={`${table.td} text-xs text-haze`}>
                     {u.email && <div>{u.email}</div>}
-                    {u.phone && <div>{u.phone}</div>}
+                    {u.phone && <div className="tabular">{u.phone}</div>}
+                    {!u.email && !u.phone && <span className="text-haze-dim">None</span>}
                   </td>
-                  <td className="px-3 py-2 text-xs text-neutral-400">{formatDate(u.last_login_at)}</td>
-                  <td className="px-3 py-2 text-right"><Button onClick={() => setEditing(u.id)}>Edit</Button></td>
+                  <td className={`${table.td} tabular text-xs whitespace-nowrap text-haze`}>{formatDate(u.last_login_at)}</td>
+                  <td className={`${table.td} text-right`}>
+                    <IconButton label={`Edit ${u.username}`} onClick={() => setEditing(u.id)}><EditIcon size={17} /></IconButton>
+                  </td>
                 </tr>
               )
             ))}
             {users && shown.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-4 text-neutral-500">No users match.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-6 text-haze">No users match that search.</td></tr>
             )}
           </tbody>
         </table>
@@ -284,30 +292,27 @@ function TypeEditor({ type, permissions, cameras, onDone }:
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border border-neutral-700 bg-neutral-950 p-4">
-      <h3 className="font-medium">{type ? `Edit ${type.name}` : "New user type"}</h3>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <form onSubmit={submit} className="flex animate-sheet flex-col gap-5 rounded-xl border border-bezel bg-console-raised/50 p-5">
+      <h3 className="font-display text-lg font-semibold tracking-wide">{type ? `Edit ${type.name}` : "New user type"}</h3>
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={50} required /></Field>
         <Field label="Description"><Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} /></Field>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         {groups.map(([group, items]) => (
-          <fieldset key={group} className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm text-neutral-400">{group}</legend>
+          <fieldset key={group} className="flex flex-col gap-3 rounded-lg border border-bezel/70 bg-console p-4">
+            <legend className="px-1 text-sm font-medium text-haze">{group}</legend>
             {items.map((p) => (
-              <label key={p.key} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={granted.has(p.key)}
-                       onChange={(e) => setGranted((s) => toggle(s, p.key, e.target.checked))} />
-                {p.label}
-              </label>
+              <Toggle key={p.key} label={p.label} checked={granted.has(p.key)}
+                      onChange={(on) => setGranted((s) => toggle(s, p.key, on))} />
             ))}
           </fieldset>
         ))}
       </div>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm text-neutral-400">Cameras</legend>
+        <legend className="mb-1 text-sm font-medium text-haze">Cameras</legend>
         <label className="flex items-center gap-2 text-sm">
           <input type="radio" checked={allCameras} onChange={() => setAllCameras(true)} />
           All cameras, including ones added later
@@ -318,7 +323,7 @@ function TypeEditor({ type, permissions, cameras, onDone }:
         </label>
         {!allCameras && (
           <div className="ml-6 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
-            {cameras.length === 0 && <p className="text-sm text-neutral-500">No cameras yet.</p>}
+            {cameras.length === 0 && <p className="text-sm text-haze">No cameras yet.</p>}
             {cameras.map((c) => (
               <label key={c.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={cameraIds.has(c.id)}
@@ -328,15 +333,15 @@ function TypeEditor({ type, permissions, cameras, onDone }:
             ))}
           </div>
         )}
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-haze-dim">
           Applies to live video, recordings, events and people on the map.
         </p>
       </fieldset>
 
       <ErrorText>{error}</ErrorText>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary">{type ? "Save" : "Create type"}</Button>
-        <Button type="button" onClick={() => onDone(false)}>Cancel</Button>
+        <Button type="submit" variant="primary">{type ? "Save changes" : "Create user type"}</Button>
+        <Button type="button" variant="ghost" onClick={() => onDone(false)}>Cancel</Button>
         {type && (
           <span className="ml-auto flex gap-2">
             {confirmDelete ? (
@@ -345,7 +350,7 @@ function TypeEditor({ type, permissions, cameras, onDone }:
                 <Button type="button" onClick={() => setConfirmDelete(false)}>Keep</Button>
               </>
             ) : (
-              <Button type="button" onClick={() => setConfirmDelete(true)}>Delete…</Button>
+              <Button type="button" variant="ghost" className="hover:text-[#ff8d90]" onClick={() => setConfirmDelete(true)}>Delete user type</Button>
             )}
           </span>
         )}
@@ -375,9 +380,11 @@ function TypesTab({ types, onChanged }: { types: UserType[]; onChanged: () => vo
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center">
-        <p className="text-sm text-neutral-400">A user type is a set of rights and cameras. Each user has one type.</p>
-        <Button variant="primary" className="ml-auto" onClick={() => setEditing("new")}>New user type</Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-haze">A user type is a set of rights and cameras. Each user has one type.</p>
+        {editing !== "new" && (
+          <Button variant="primary" className="ml-auto" onClick={() => setEditing("new")}><PlusIcon size={17} />New user type</Button>
+        )}
       </div>
       <ErrorText>{error}</ErrorText>
       {editing === "new" && <TypeEditor type={null} permissions={permissions} cameras={cameras} onDone={done} />}
@@ -387,25 +394,26 @@ function TypesTab({ types, onChanged }: { types: UserType[]; onChanged: () => vo
         <Card key={t.id}>
           <div className="flex flex-wrap items-start gap-3">
             <div className="flex-1">
-              <div className="flex items-center gap-2 font-medium">
-                {t.name}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {t.is_administrator && <ShieldIcon size={18} className="text-sodium" />}
+                <span className="font-display text-lg font-semibold tracking-wide">{t.name}</span>
                 {t.is_administrator && <Badge tone="neutral">Built in</Badge>}
-                <span className="text-xs font-normal text-neutral-500">
+                <span className="tabular text-sm text-haze">
                   {t.user_count} user{t.user_count === 1 ? "" : "s"}
                 </span>
               </div>
-              {t.description && <p className="text-sm text-neutral-400">{t.description}</p>}
+              {t.description && <p className="mt-0.5 text-sm text-haze">{t.description}</p>}
             </div>
-            {!t.is_administrator && <Button onClick={() => setEditing(t.id)}>Edit</Button>}
+            {!t.is_administrator && <IconButton label={`Edit ${t.name}`} onClick={() => setEditing(t.id)}><EditIcon size={17} /></IconButton>}
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {t.is_administrator
-              ? <Badge tone="green">Everything, including users, user types and the audit log</Badge>
+              ? <Badge tone="signal">Everything, including users, user types and the audit log</Badge>
               : t.permissions.length
                 ? t.permissions.map((p) => <Badge key={p} tone="neutral">{label(p)}</Badge>)
-                : <span className="text-sm text-neutral-500">No rights</span>}
+                : <span className="text-sm text-haze">No rights</span>}
           </div>
-          <p className="mt-2 text-xs text-neutral-500">
+          <p className="mt-3 text-sm text-haze">
             Cameras: {t.is_administrator || t.all_cameras ? "all" : t.camera_ids.map(cameraName).join(", ") || "none"}
           </p>
         </Card>
@@ -427,13 +435,14 @@ function UsersAdmin() {
   useEffect(loadTypes, [loadTypes]);
 
   const tabClass = (active: boolean) =>
-    `border-b-2 px-1 pb-2 text-sm ${active ? "border-green-500 text-white" : "border-transparent text-neutral-400 hover:text-neutral-200"}`;
+    `-mb-px border-b-2 px-1 pb-3 text-base font-medium transition-colors ${active ? "border-sodium text-phosphor" : "border-transparent text-haze hover:text-phosphor"}`;
 
   return (
-    <main className="flex flex-col gap-4">
-      <div className="flex gap-6 border-b border-neutral-800">
-        <button className={tabClass(tab === "users")} onClick={() => setTab("users")}>Users</button>
-        <button className={tabClass(tab === "types")} onClick={() => setTab("types")}>User types</button>
+    <main className="flex max-w-6xl flex-col gap-5">
+      <PageHeader title="Users" context="Who can sign in, and what each kind of user can see and do." />
+      <div role="tablist" className="-mt-2 flex gap-7 border-b border-bezel">
+        <button role="tab" aria-selected={tab === "users"} className={tabClass(tab === "users")} onClick={() => setTab("users")}>People</button>
+        <button role="tab" aria-selected={tab === "types"} className={tabClass(tab === "types")} onClick={() => setTab("types")}>User types</button>
       </div>
       <ErrorText>{error}</ErrorText>
       {tab === "users" ? <UsersTab types={types} /> : <TypesTab types={types} onChanged={loadTypes} />}

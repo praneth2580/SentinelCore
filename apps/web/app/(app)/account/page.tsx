@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
+import { KeyIcon, ShieldIcon } from "@/components/icons";
+import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, SuccessText } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -19,7 +20,7 @@ function Profile() {
     setStatus("");
     try {
       await api("/auth/profile", { method: "PATCH", body: { full_name: fullName, email, phone } });
-      setStatus("Saved.");
+      setStatus("Profile saved");
       reload();
     } catch (err) {
       setError((err as Error).message);
@@ -27,38 +28,49 @@ function Profile() {
   }
 
   return (
-    <Card title="Your profile">
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+    <Card title="Profile">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Full name"><Input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={100} /></Field>
-        <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Field label="Email" hint="For alerts, once notifications are added">
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
         <Field label="Phone"><Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-        <Button type="submit" variant="primary">Save</Button>
+        <div className="flex items-center gap-3">
+          <Button type="submit" variant="primary">Save profile</Button>
+          <SuccessText>{status}</SuccessText>
+        </div>
+        <ErrorText>{error}</ErrorText>
       </form>
-      <p className="mt-3 text-xs text-neutral-500">Email and phone will be used for alerts once notifications are added.</p>
-      {status && <p className="mt-2 text-sm text-green-400">{status}</p>}
-      <div className="mt-2"><ErrorText>{error}</ErrorText></div>
     </Card>
   );
 }
 
 function Access() {
   const { user } = useAuth();
+  const name = user.full_name || user.username;
   return (
-    <Card title="Your access">
-      <p className="text-sm">
-        Signed in as <b>{user.username}</b>, user type <b>{user.type_name}</b>.
-      </p>
-      <p className="mt-1 text-sm text-neutral-400">
-        {user.is_administrator
-          ? "Administrators can do everything and see every camera."
-          : user.camera_ids === null
-            ? "You can see all cameras."
-            : `You can see ${user.camera_ids.length} camera${user.camera_ids.length === 1 ? "" : "s"}.`}
-      </p>
-      {user.expires_at && (
-        <p className="mt-1 text-sm text-amber-400">Your account expires {new Date(user.expires_at).toLocaleString()}.</p>
-      )}
-    </Card>
+    <section className="mb-5 flex flex-wrap items-center gap-5 rounded-xl border border-bezel/70 bg-console p-5">
+      <span className="flex h-16 w-16 items-center justify-center rounded-full bg-console-raised font-display text-2xl font-semibold ring-1 ring-bezel-strong">
+        {name.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-display text-xl font-semibold tracking-wide">{name}</p>
+        <p className="mt-0.5 text-sm text-haze">Signed in as {user.username}</p>
+      </div>
+      <div className="flex flex-col items-start gap-1.5 sm:items-end">
+        <Badge tone={user.is_administrator ? "sodium" : "neutral"}>
+          {user.is_administrator && <ShieldIcon size={13} />}{user.type_name}
+        </Badge>
+        <p className="text-sm text-haze">
+          {user.is_administrator || user.camera_ids === null
+            ? "Sees every camera"
+            : `Sees ${user.camera_ids.length} camera${user.camera_ids.length === 1 ? "" : "s"}`}
+        </p>
+        {user.expires_at && (
+          <p className="text-sm text-sodium">Account expires {new Date(user.expires_at).toLocaleDateString([], { dateStyle: "medium" })}</p>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -76,35 +88,40 @@ function ChangePassword() {
       await api("/auth/password", { method: "POST", body: { current_password: current, new_password: next } });
       setCurrent("");
       setNext("");
-      setStatus("Password changed. Other devices have been signed out.");
+      setStatus("Password changed. Your other devices are signed out.");
     } catch (err) {
       setError((err as Error).message);
     }
   }
 
   return (
-    <Card title="Change your password">
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+    <Card title="Password">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Current password">
           <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
         </Field>
-        <Field label="New password (10+ characters)">
+        <Field label="New password" hint="At least 10 characters. Changing it signs you out on other devices.">
           <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={10} required />
         </Field>
-        <Button type="submit" variant="primary">Change password</Button>
+        <div className="flex items-center gap-3">
+          <Button type="submit" variant="primary"><KeyIcon size={16} />Change password</Button>
+        </div>
+        <SuccessText>{status}</SuccessText>
+        <ErrorText>{error}</ErrorText>
       </form>
-      {status && <p className="mt-3 text-sm text-green-400">{status}</p>}
-      <div className="mt-3"><ErrorText>{error}</ErrorText></div>
     </Card>
   );
 }
 
 export default function AccountPage() {
   return (
-    <main className="flex max-w-3xl flex-col gap-4">
+    <main className="max-w-4xl">
+      <PageHeader title="Account" />
       <Access />
-      <Profile />
-      <ChangePassword />
+      <div className="grid gap-5 md:grid-cols-2">
+        <Profile />
+        <ChangePassword />
+      </div>
     </main>
   );
 }

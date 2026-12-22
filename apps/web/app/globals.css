@@ -1,29 +1,163 @@
 @import "tailwindcss";
 
+/*
+ * SentinelCore palette: a control room at night.
+ *   night / console / bezel   the room: base, raised surfaces, dividers (blue-slate, never pure black)
+ *   phosphor / haze           text: primary, secondary
+ *   sodium                    "look here": activity and primary actions (streetlight amber)
+ *   tally                     live, recording, danger (a camera's tally light)
+ *   signal                    a feed that is up
+ * The neutral scale is remapped onto the same blue-slate so every grey in the app agrees.
+ */
+@theme {
+  --color-night: #0f1923;
+  --color-console: #16222f;
+  --color-console-raised: #1c2a39;
+  --color-bezel: #24364a;
+  --color-bezel-strong: #34465a;
+  --color-phosphor: #e3eaf0;
+  --color-haze: #8a9bad;
+  --color-haze-dim: #6b7d90;
+  --color-sodium: #f5a524;
+  --color-sodium-dim: #b97a14;
+  --color-sodium-wash: #3a2a10;
+  --color-tally: #e5484d;
+  --color-tally-wash: #3b1719;
+  --color-signal: #46c98b;
+  --color-signal-wash: #12301f;
+
+  --color-neutral-50: #f3f6f9;
+  --color-neutral-100: #e3eaf0;
+  --color-neutral-200: #c9d4de;
+  --color-neutral-300: #a9b8c6;
+  --color-neutral-400: #8a9bad;
+  --color-neutral-500: #6b7d90;
+  --color-neutral-600: #4e5f72;
+  --color-neutral-700: #34465a;
+  --color-neutral-800: #24364a;
+  --color-neutral-900: #16222f;
+  --color-neutral-950: #0f1923;
+
+  --font-sans: var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-barlow-condensed), var(--font-barlow), ui-sans-serif, sans-serif;
+
+  /* Type scale (perfect fourth from 15px body). */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.75rem;
+  --text-xl--line-height: 2rem;
+  --text-2xl: 2.5rem;
+  --text-2xl--line-height: 2.75rem;
+
+  --animate-tally: tally 2.4s ease-in-out infinite;
+  --animate-sheet: sheet 160ms ease-out;
+}
+
+@keyframes tally {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@keyframes sheet {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
 :root {
   color-scheme: dark;
 }
 
-body {
-  @apply bg-neutral-950 text-neutral-100 antialiased;
+html {
+  background: var(--color-night);
 }
 
-/* Leaflet: undo Tailwind's img/svg resets, which break map tiles. */
+body {
+  @apply bg-night font-sans text-base text-phosphor antialiased;
+  font-feature-settings: "tnum" 0;
+}
+
+/* Times and counts don't jitter as they change. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-sodium);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-sodium);
+  color: var(--color-night);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-bezel-strong) transparent;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---- Leaflet ---- */
+
+/* Undo Tailwind's img/svg resets, which break map tiles. */
 .leaflet-container img,
 .leaflet-container svg {
   max-width: none;
   max-height: none;
 }
 .leaflet-container {
-  @apply bg-neutral-900 font-sans;
+  @apply bg-night font-sans;
+}
+/* Night map: invert the (light) tiles and turn them back to the right hues, dimmed. */
+.map-night .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.55);
+}
+.leaflet-bar {
+  border: 1px solid var(--color-bezel) !important;
+  box-shadow: none !important;
+}
+.leaflet-bar a,
+.leaflet-bar a:hover {
+  @apply border-bezel! bg-console! text-phosphor!;
+}
+.leaflet-bar a:hover {
+  @apply bg-console-raised!;
+}
+.leaflet-control-attribution {
+  @apply bg-night/80! text-haze-dim!;
+}
+.leaflet-control-attribution a {
+  @apply text-haze!;
+}
+.leaflet-tooltip {
+  @apply rounded-md! border-bezel! bg-console! px-2! py-1! text-sm! text-phosphor! shadow-none!;
+}
+.leaflet-tooltip-top::before {
+  border-top-color: var(--color-bezel) !important;
 }
 
 .map-pin {
-  @apply flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-neutral-900 text-xs font-bold text-white shadow;
+  @apply flex h-7 w-7 items-center justify-center rounded-full border-2 border-night text-xs font-semibold;
 }
 .map-pin-camera {
-  @apply bg-sky-600;
+  @apply bg-phosphor text-night;
 }
 .map-pin-calibration {
-  @apply bg-amber-500 text-black;
+  @apply bg-sodium text-night;
 }

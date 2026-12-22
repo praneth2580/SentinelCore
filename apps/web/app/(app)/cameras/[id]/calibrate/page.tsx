@@ -7,7 +7,7 @@ import { Gate } from "@/lib/auth";
 // Leaflet needs the browser, so the calibrator is never rendered on the server.
 const Calibrator = dynamic(() => import("@/components/calibrator"), {
   ssr: false,
-  loading: () => <p className="text-neutral-500">Loading…</p>,
+  loading: () => <p className="text-haze">Loading</p>,
 });
 
 export default function CalibratePage() {

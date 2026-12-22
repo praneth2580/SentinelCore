@@ -2,6 +2,7 @@
 
 import { CameraGrid } from "@/components/camera-grid";
 import { EventFeed } from "@/components/event-feed";
+import { PageHeader } from "@/components/ui";
 import { can, useAuth } from "@/lib/auth";
 
 export default function LivePage() {
@@ -10,20 +11,20 @@ export default function LivePage() {
   const events = can(user, "events.view");
 
   if (!live && !events) {
-    return <p className="text-neutral-400">Your account has no live access. Use the menu above.</p>;
+    return (
+      <>
+        <PageHeader title="Live" />
+        <p className="text-haze">Your user type doesn&apos;t include live video or activity. Ask an Administrator if you need it.</p>
+      </>
+    );
   }
-  return (
-    <main className="flex flex-col gap-4 lg:flex-row">
-      {live && (
-        <section className="flex-1">
-          <CameraGrid />
-        </section>
-      )}
-      {events && (
-        <aside className={live ? "w-full lg:w-80" : "w-full max-w-2xl"}>
-          <EventFeed />
-        </aside>
-      )}
-    </main>
-  );
+  if (!live) {
+    return (
+      <div className="max-w-2xl">
+        <PageHeader title="Activity" />
+        <EventFeed />
+      </div>
+    );
+  }
+  return <CameraGrid aside={events ? <EventFeed /> : undefined} />;
 }

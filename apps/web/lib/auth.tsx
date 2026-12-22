@@ -49,8 +49,24 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
     router.replace("/login");
   }, [router]);
 
-  if (error) return <p className="p-6 text-red-400">Cannot reach the server: {error}</p>;
-  if (!user) return <p className="p-6 text-neutral-500">Loading…</p>;
+  if (error) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center p-6">
+        <div className="max-w-sm">
+          <p className="font-display text-xl font-semibold">Can&apos;t reach SentinelCore</p>
+          <p className="mt-2 text-sm text-haze">The server didn&apos;t answer ({error}). Check that it&apos;s running, then reload this page.</p>
+        </div>
+      </div>
+    );
+  }
+  if (!user) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center" aria-busy="true">
+        <span className="h-2 w-2 animate-tally rounded-full bg-sodium" />
+        <span className="sr-only">Loading</span>
+      </div>
+    );
+  }
   return <AuthContext.Provider value={{ user, logout, reload: load }}>{children}</AuthContext.Provider>;
 }
 
@@ -60,7 +76,12 @@ export function Gate({ anyOf, administrator, children }:
   const { user } = useAuth();
   const allowed = administrator ? user.is_administrator : canAny(user, anyOf ?? []);
   if (!allowed) {
-    return <p className="text-neutral-400">You don&apos;t have access to this page. Ask an Administrator if you need it.</p>;
+    return (
+      <div className="max-w-md rounded-xl border border-dashed border-bezel px-6 py-10">
+        <p className="font-display text-lg font-semibold">You don&apos;t have access to this page</p>
+        <p className="mt-1 text-sm text-haze">Your user type doesn&apos;t include it. Ask an Administrator if you need it.</p>
+      </div>
+    );
   }
   return <>{children}</>;
 }

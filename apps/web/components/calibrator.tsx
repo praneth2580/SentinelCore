@@ -4,7 +4,8 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { Button, Card, ErrorText } from "@/components/ui";
+import { ChevronLeftIcon, CloseIcon } from "@/components/icons";
+import { Button, Card, EmptyState, ErrorText, Notice, PageHeader, SuccessText } from "@/components/ui";
 import { api } from "@/lib/api";
 import { LocalFrame, makeProjector, type Point } from "@/lib/geo";
 import { pinIcon, textNode, tileLayer } from "@/lib/leaflet-helpers";
@@ -80,7 +81,7 @@ export default function Calibrator({ cameraId }: { cameraId: string }) {
       .setView([settings.center_lat, settings.center_lng], Math.max(settings.zoom, 18));
     tileLayer(settings.tile_url, settings.tile_attribution).addTo(instance);
     pointsLayerRef.current = L.layerGroup().addTo(instance);
-    cursorRef.current = L.circleMarker([0, 0], { radius: 6, color: "#fff", fillColor: "#22c55e", fillOpacity: 1 });
+    cursorRef.current = L.circleMarker([0, 0], { radius: 6, color: "#0f1923", weight: 2.5, fillColor: "#f5a524", fillOpacity: 1 });
     setMap(instance);
     return () => {
       instance.remove();
@@ -192,12 +193,13 @@ export default function Calibrator({ cameraId }: { cameraId: string }) {
   }
 
   if (error && !mapData) return <ErrorText>{error}</ErrorText>;
-  if (!mapData) return <p className="text-neutral-500">Loading…</p>;
+  if (!mapData) return <p className="text-haze">Loading</p>;
   if (!mapData.settings) {
     return (
-      <p className="text-neutral-300">
-        Set the site location on the <Link href="/map" className="text-green-400 underline">Map</Link> page first.
-      </p>
+      <EmptyState title="Set the site location first"
+                  action={<Link href="/map"><Button variant="primary">Open the map</Button></Link>}>
+        Cameras are placed relative to your site. Open the map, zoom to your site and save it under Map settings.
+      </EmptyState>
     );
   }
 
@@ -207,17 +209,18 @@ export default function Calibrator({ cameraId }: { cameraId: string }) {
     if (last && !last.map) return `Now click the same spot on the map for point ${pairs.length}.`;
     if (last && !last.image) return `Now click the same spot on the snapshot for point ${pairs.length}.`;
     if (complete.length < 4) return `Click a spot on the ground in the snapshot, then the same spot on the map (${complete.length}/4 pairs).`;
-    return "Hover over the snapshot: the green dot shows where that spot lands on the map. Add more pairs to improve accuracy.";
+    return "Hover over the snapshot: the dot on the map shows where that spot lands. Add more pairs to improve accuracy.";
   })();
 
   return (
     <main className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold">Calibrate {camera?.name ?? "camera"}</h1>
-        <Link href="/cameras" className="text-sm text-neutral-400 hover:text-neutral-200">← Cameras</Link>
-      </div>
-      <p className="rounded-md border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm">{nextStep}</p>
-      <p className="text-xs text-neutral-500">
+      <Link href="/cameras" className="-mb-2 inline-flex w-fit items-center gap-1 text-sm text-haze hover:text-phosphor">
+        <ChevronLeftIcon size={16} />Cameras
+      </Link>
+      <PageHeader title={`Place ${camera?.name ?? "camera"} on the map`}
+                  context="Match spots on the ground in the camera picture to the same spots on the map." />
+      <div className="-mt-2"><Notice tone="warn"><span className="font-medium">Next:</span> {nextStep}</Notice></div>
+      <p className="max-w-prose text-sm text-haze">
         Choose points on flat ground that are easy to find on both, such as path corners, kerb ends, drain covers or
         the bases of posts. Spread them across the area people walk in. Points on walls or above the ground make
         positions wrong.
@@ -229,69 +232,71 @@ export default function Calibrator({ cameraId }: { cameraId: string }) {
                onMouseMove={onImageMove} onMouseLeave={() => cursorRef.current?.remove()}>
             {snapshotUrl && !snapshotError && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={snapshotUrl} alt={`Snapshot from ${camera?.name ?? "camera"}`} className="block w-full rounded"
+              <img src={snapshotUrl} alt={`Snapshot from ${camera?.name ?? "camera"}`} className="block w-full rounded-lg"
                    draggable={false}
                    onError={() => setSnapshotError("No snapshot yet. It appears once the AI engine is running and the camera is online.")} />
             )}
             {pairs.map((pair, index) => pair.image && (
               <span key={index}
-                    className={`pointer-events-none absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 text-xs font-bold ${
-                      isComplete(pair) ? "border-white bg-amber-500 text-black" : "border-amber-400 bg-black/60 text-amber-300"
+                    className={`pointer-events-none absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 text-xs font-semibold ${
+                      isComplete(pair) ? "border-night bg-sodium text-night" : "border-sodium bg-night/70 text-sodium"
                     }`}
                     style={{ left: `${pair.image[0] * 100}%`, top: `${pair.image[1] * 100}%` }}>
                 {index + 1}
               </span>
             ))}
           </div>
-          {snapshotError && <p className="text-sm text-amber-400">{snapshotError}</p>}
+          {snapshotError && (
+            <div className="flex aspect-video items-center justify-center rounded-lg bg-black px-6 text-center text-sm text-haze">{snapshotError}</div>
+          )}
           <Button className="mt-3" onClick={refreshSnapshot}>Refresh snapshot</Button>
         </Card>
 
         <Card title="Map">
-          <div ref={mapContainerRef} className="h-[480px] w-full overflow-hidden rounded" />
+          <div ref={mapContainerRef} className="map-night h-[480px] w-full overflow-hidden rounded-lg" />
           <div className="mt-3 flex flex-wrap gap-2">
             <Button onClick={() => setPlacingCamera((v) => !v)}>
               {placingCamera ? "Cancel" : cameraPosition ? "Move camera position" : "Place camera position"}
             </Button>
-            <span className="self-center text-xs text-neutral-500">Drag numbered points to fine-tune them.</span>
+            <span className="self-center text-xs text-haze">Drag numbered points to fine-tune them.</span>
           </div>
         </Card>
       </div>
 
       <Card title="Point pairs">
         {pairs.length === 0 ? (
-          <p className="text-sm text-neutral-500">No points yet.</p>
+          <p className="text-sm text-haze">No points yet. Start by clicking a spot on the ground in the snapshot.</p>
         ) : (
           <ul className="flex flex-wrap gap-2 text-sm">
             {pairs.map((pair, index) => {
               const completeIndex = complete.indexOf(pair as { image: Point; map: Point });
               const pairError = projector && completeIndex >= 0 ? projector.errors[completeIndex] : null;
               return (
-                <li key={index} className="flex items-center gap-2 rounded border border-neutral-800 px-2 py-1">
-                  <span className="font-medium">{index + 1}</span>
-                  <span className={pairError === null ? "text-neutral-500" : pairError > GOOD_ERROR_METRES ? "text-amber-400" : "text-green-400"}>
+                <li key={index} className="flex items-center gap-2 rounded-lg border border-bezel bg-console-raised/50 py-1 pr-1 pl-2.5">
+                  <span className="font-semibold">{index + 1}</span>
+                  <span className={`tabular ${pairError === null ? "text-haze" : pairError > GOOD_ERROR_METRES ? "text-sodium" : "text-signal"}`}>
                     {!isComplete(pair) ? "incomplete" : pairError === null ? "ok" : `${pairError.toFixed(2)} m off`}
                   </span>
-                  <button className="text-neutral-500 hover:text-red-400" aria-label={`Remove point ${index + 1}`}
-                          onClick={() => setPairs((prev) => prev.filter((_, i) => i !== index))}>✕</button>
+                  <button className="rounded p-1 text-haze hover:text-[#ff8d90]" aria-label={`Remove point ${index + 1}`}
+                          onClick={() => setPairs((prev) => prev.filter((_, i) => i !== index))}><CloseIcon size={14} /></button>
                 </li>
               );
             })}
           </ul>
         )}
         {complete.length >= 4 && !projector && (
-          <p className="mt-3 text-sm text-amber-400">These points can&apos;t be used: spread them out, not along one line.</p>
+          <p className="mt-3 text-sm text-sodium">These points can&apos;t be used: spread them out, not along one line.</p>
         )}
         {averageError !== null && (
-          <p className={`mt-3 text-sm ${averageError > GOOD_ERROR_METRES ? "text-amber-400" : "text-green-400"}`}>
+          <p className={`tabular mt-3 text-sm ${averageError > GOOD_ERROR_METRES ? "text-sodium" : "text-signal"}`}>
             Average error {averageError.toFixed(2)} m.
             {averageError > GOOD_ERROR_METRES && " A point is probably misplaced or not on the ground; check the amber ones."}
           </p>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button variant="primary" disabled={!projector} onClick={() => void save()}>Save calibration</Button>
-          <Button onClick={() => void remove()}>Remove calibration</Button>
-          {status && <span className="text-sm text-green-400">{status}</span>}
+          <Button variant="ghost" onClick={() => void remove()}>Remove from map</Button>
+          <SuccessText>{status}</SuccessText>
           <ErrorText>{error}</ErrorText>
         </div>
       </Card>

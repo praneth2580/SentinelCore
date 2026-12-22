@@ -6,7 +6,7 @@ import { Gate } from "@/lib/auth";
 // Leaflet needs the browser, so the map is never rendered on the server.
 const LiveMap = dynamic(() => import("@/components/live-map"), {
   ssr: false,
-  loading: () => <p className="text-neutral-500">Loading map…</p>,
+  loading: () => <div className="h-[60vh] animate-pulse rounded-xl bg-console" />,
 });
 
 export default function MapPage() {

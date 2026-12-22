@@ -1,28 +1,115 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { can, useAuth } from "@/lib/auth";
 import { mediamtxWebrtcUrl } from "@/lib/config";
 import { useSocketEvent } from "@/lib/socket";
 import type { Camera, CameraStatus } from "@/lib/types";
-import { StatusDot } from "./ui";
+import { useClock } from "@/lib/use-clock";
+import { CameraIcon, ChevronLeftIcon, ExpandIcon, Grid1Icon, Grid4Icon, Grid9Icon, LiveIcon, NoSignalIcon } from "./icons";
+import { Button, EmptyState, ErrorText, IconButton, PageHeader } from "./ui";
 
 // Media tokens last 12 hours; refresh well before so a player that reconnects still works.
 const TOKEN_REFRESH_MS = 6 * 60 * 60 * 1000;
+const LAYOUT_KEY = "sentinelcore.wall-layout";
+
+type Layout = "auto" | 1 | 2 | 3;
 
 function liveUrl(camera: Camera): string {
-  const query = new URLSearchParams({ st: camera.media_token ?? "", muted: "true", autoplay: "true" });
+  const query = new URLSearchParams({ st: camera.media_token ?? "", muted: "true", autoplay: "true", controls: "false" });
   return `${mediamtxWebrtcUrl()}/${camera.stream_path}/?${query}`;
 }
 
-export function CameraGrid() {
+function columnsFor(layout: Layout, count: number): number {
+  if (layout !== "auto") return layout;
+  return count <= 1 ? 1 : count <= 4 ? 2 : count <= 9 ? 3 : 4;
+}
+
+// Faint analogue "snow" behind cameras with no picture.
+const SNOW = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E")`;
+
+/** The burned-in overlay a real camera draws on its picture: status, name and clock. */
+function Osd({ camera, now, onFocus, focused }: { camera: Camera; now: Date; onFocus?: () => void; focused: boolean }) {
+  const live = camera.enabled && camera.status === "online";
+  const shadow = { textShadow: "0 1px 2px rgb(0 0 0 / .9), 0 0 8px rgb(0 0 0 / .5)" };
+  return (
+    <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+      <div className="flex items-start justify-between bg-gradient-to-b from-black/55 to-transparent px-3 pt-2.5 pb-6" style={shadow}>
+        <span className="flex items-center gap-1.5 font-display text-sm font-semibold tracking-wide text-white">
+          {live ? (
+            <><span className="h-2 w-2 animate-tally rounded-full bg-tally" />Live</>
+          ) : (
+            <span className="text-white/70">{camera.enabled ? "No signal" : "Turned off"}</span>
+          )}
+        </span>
+        <time className="tabular font-display text-sm font-medium text-white/85">
+          {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+        </time>
+      </div>
+      <div className="flex items-end justify-between gap-3 bg-gradient-to-t from-black/60 to-transparent px-3 pt-8 pb-2.5">
+        <span className={`truncate font-display font-semibold tracking-wide text-white ${focused ? "text-xl" : "text-base"}`} style={shadow}>
+          {camera.name}
+        </span>
+        {onFocus && (
+          <button onClick={onFocus} aria-label={`Show ${camera.name} large`} title="Show large"
+                  className="pointer-events-auto rounded-md bg-black/40 p-1.5 text-white/80 opacity-0 transition-opacity
+                             group-hover:opacity-100 hover:bg-black/60 hover:text-white focus-visible:opacity-100">
+            <ExpandIcon size={18} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Tile({ camera, now, focused, onFocus }: { camera: Camera; now: Date; focused: boolean; onFocus?: () => void }) {
+  const live = camera.enabled && camera.status === "online" && camera.media_token;
+  return (
+    <figure className="group relative aspect-video overflow-hidden bg-black">
+      {live ? (
+        // MediaMTX's WebRTC player; MediaMTX checks the media token with the backend.
+        <iframe key={camera.media_token} src={liveUrl(camera)} title={camera.name}
+                className="absolute inset-0 h-full w-full border-0" allow="autoplay; fullscreen" />
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/30"
+             style={{ backgroundImage: SNOW, backgroundColor: "#0c131b" }}>
+          <NoSignalIcon size={focused ? 40 : 26} />
+          {focused && (
+            <span className="text-sm text-white/55">
+              {!camera.enabled ? "This camera is turned off" : camera.status === "unknown" ? "Connecting" : "No picture from this camera"}
+            </span>
+          )}
+        </div>
+      )}
+      <Osd camera={camera} now={now} onFocus={onFocus} focused={focused} />
+    </figure>
+  );
+}
+
+/** The live video wall. `aside` (e.g. the activity log) sits beside the wall, below the shared header. */
+export function CameraGrid({ aside }: { aside?: React.ReactNode }) {
+  const { user } = useAuth();
+  const now = useClock();
   const [cameras, setCameras] = useState<Camera[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [layout, setLayout] = useState<Layout>("auto");
+  const [focusId, setFocusId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(LAYOUT_KEY);
+    if (saved === "1" || saved === "2" || saved === "3") setLayout(Number(saved) as Layout);
+  }, []);
+  function chooseLayout(next: Layout) {
+    setLayout(next);
+    setFocusId(null);
+    localStorage.setItem(LAYOUT_KEY, String(next));
+  }
 
   const load = useCallback(() => {
     api<Camera[]>("/cameras").then(setCameras).catch((err: Error) => setError(err.message));
   }, []);
-
   useEffect(() => {
     load();
     const timer = setInterval(load, TOKEN_REFRESH_MS);
@@ -33,36 +120,83 @@ export function CameraGrid() {
     setCameras((prev) => prev?.map((c) => (c.id === id ? { ...c, status } : c)) ?? prev);
   });
 
-  if (error) return <p className="text-red-400">Could not load cameras: {error}</p>;
-  if (!cameras) return <p className="text-neutral-400">Loading cameras…</p>;
+  useEffect(() => {
+    if (!focusId) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFocusId(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focusId]);
+
+  const online = cameras?.filter((c) => c.enabled && c.status === "online").length ?? 0;
+  const focused = cameras?.find((c) => c.id === focusId) ?? null;
+  const cols = columnsFor(layout, cameras?.length ?? 0);
+
+  const header = (
+    <PageHeader
+      title="Live"
+      context={cameras && cameras.length > 0 && (
+        <span className="tabular">{online} of {cameras.length} camera{cameras.length === 1 ? "" : "s"} showing a picture</span>
+      )}
+      actions={cameras && cameras.length > 1 && (
+        <div role="group" aria-label="Wall layout" className="hidden items-center sm:flex gap-0.5 rounded-lg border border-bezel bg-console p-0.5">
+          <IconButton label="Fit to cameras" active={layout === "auto" && !focused} onClick={() => chooseLayout("auto")}>
+            <span className="text-xs font-semibold">Auto</span>
+          </IconButton>
+          <IconButton label="One per row" active={layout === 1 && !focused} onClick={() => chooseLayout(1)}><Grid1Icon size={18} /></IconButton>
+          <IconButton label="Two per row" active={layout === 2 && !focused} onClick={() => chooseLayout(2)}><Grid4Icon size={18} /></IconButton>
+          <IconButton label="Three per row" active={layout === 3 && !focused} onClick={() => chooseLayout(3)}><Grid9Icon size={18} /></IconButton>
+        </div>
+      )}
+    />
+  );
+
+  const frame = (body: React.ReactNode) => (
+    <>
+      {header}
+      <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
+        <section className="min-w-0 flex-1">{body}</section>
+        {aside && <aside className="w-full xl:sticky xl:top-7 xl:w-[340px]">{aside}</aside>}
+      </div>
+    </>
+  );
+
+  if (error) return frame(<ErrorText>Couldn&apos;t load cameras: {error}</ErrorText>);
+  if (!cameras) return frame(<div className="aspect-video animate-pulse rounded-xl bg-console" />);
   if (cameras.length === 0) {
-    return <p className="text-neutral-400">No cameras yet. An operator can add them on the Cameras page.</p>;
+    return frame(
+        <EmptyState icon={<LiveIcon size={32} />} title="No cameras yet"
+                    action={can(user, "cameras.manage") && <Link href="/cameras"><Button variant="primary">Add a camera</Button></Link>}>
+          {can(user, "cameras.manage")
+            ? "Add your first camera and its live picture appears here."
+            : "When an Administrator gives your user type access to cameras, they appear here."}
+        </EmptyState>,
+    );
   }
 
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {cameras.map((camera) => (
-        <figure key={camera.id} className="overflow-hidden rounded-lg border border-neutral-800 bg-black">
-          {camera.enabled ? (
-            // MediaMTX's built-in WebRTC player; MediaMTX checks the media token with the backend.
-            <iframe
-              key={camera.media_token}
-              src={liveUrl(camera)}
-              title={camera.name}
-              className="aspect-video w-full"
-              allow="autoplay; fullscreen"
-            />
-          ) : (
-            <div className="flex aspect-video items-center justify-center text-sm text-neutral-500">Disabled</div>
-          )}
-          <figcaption className="flex items-center justify-between px-3 py-2 text-sm">
-            <span>{camera.name}</span>
-            <span className="flex items-center gap-2 text-neutral-400">
-              <StatusDot status={camera.status} /> {camera.status}
-            </span>
-          </figcaption>
-        </figure>
-      ))}
-    </div>
+  return frame(
+    focused ? (
+        <div className="flex flex-col gap-3">
+          <div className="overflow-hidden rounded-xl ring-1 ring-bezel">
+            <Tile camera={focused} now={now} focused />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setFocusId(null)}><ChevronLeftIcon size={16} />All cameras</Button>
+            {cameras.filter((c) => c.id !== focused.id).map((c) => (
+              <Button key={c.id} size="sm" onClick={() => setFocusId(c.id)}>
+                <CameraIcon size={15} />{c.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        // Cameras sit edge to edge like a monitor wall, with thin dark seams between screens.
+        <div className="grid grid-cols-1 gap-[3px] overflow-hidden rounded-xl sm:grid-cols-(--cols)"
+             style={{ "--cols": `repeat(${cols}, minmax(0, 1fr))` } as React.CSSProperties}>
+          {cameras.map((camera) => (
+            <Tile key={camera.id} camera={camera} now={now} focused={false}
+                  onFocus={cameras.length > 1 ? () => setFocusId(camera.id) : undefined} />
+          ))}
+        </div>
+      ),
   );
 }

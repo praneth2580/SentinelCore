@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, ErrorText, Select } from "@/components/ui";
+import { AuditIcon, RefreshIcon } from "@/components/icons";
+import { Button, EmptyState, ErrorText, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { Gate } from "@/lib/auth";
+import { formatDay } from "@/lib/event-display";
 import type { AuditEntry } from "@/lib/types";
 
 const CATEGORIES = [
@@ -16,27 +18,28 @@ const CATEGORIES = [
   { value: "map", label: "Map settings" },
 ];
 
+// Read as "<who> <action> <target>", e.g. "admin added camera Front gate". {target} places it mid-sentence.
 const ACTIONS: Record<string, string> = {
-  "auth.login": "Signed in",
-  "auth.login_failed": "Failed sign-in",
-  "auth.login_refused": "Sign-in refused",
-  "auth.logout": "Signed out",
-  "auth.password_changed": "Changed own password",
-  "user.created": "Added user",
-  "user.updated": "Changed user",
-  "user.password_reset": "Reset password of",
-  "user.deleted": "Deleted user",
-  "user.profile_updated": "Updated own profile",
-  "user_type.created": "Added user type",
-  "user_type.updated": "Changed user type",
-  "user_type.deleted": "Deleted user type",
-  "camera.created": "Added camera",
-  "camera.updated": "Changed camera",
-  "camera.deleted": "Deleted camera",
-  "camera.calibrated": "Calibrated camera",
-  "camera.calibration_removed": "Removed calibration of",
-  "recording.viewed": "Watched recording of",
-  "map.settings_updated": "Changed map settings",
+  "auth.login": "signed in",
+  "auth.login_failed": "failed to sign in as",
+  "auth.login_refused": "was refused sign-in",
+  "auth.logout": "signed out",
+  "auth.password_changed": "changed their password",
+  "user.created": "added user",
+  "user.updated": "changed user",
+  "user.password_reset": "reset the password of",
+  "user.deleted": "deleted user",
+  "user.profile_updated": "updated their profile",
+  "user_type.created": "added user type",
+  "user_type.updated": "changed user type",
+  "user_type.deleted": "deleted user type",
+  "camera.created": "added camera",
+  "camera.updated": "changed camera",
+  "camera.deleted": "deleted camera",
+  "camera.calibrated": "placed {target} on the map",
+  "camera.calibration_removed": "removed {target} from the map",
+  "recording.viewed": "watched a recording of",
+  "map.settings_updated": "changed the map settings",
 };
 
 function describeDetails(entry: AuditEntry): string {
@@ -45,9 +48,19 @@ function describeDetails(entry: AuditEntry): string {
     const minutes = Math.round(Number(d.duration_seconds ?? 0) / 60);
     return `from ${new Date(d.start).toLocaleString()} (${minutes} min)`;
   }
-  if (typeof d.reason === "string") return d.reason;
+  if (typeof d.reason === "string") return d.reason === "disabled" ? "The account is disabled" : "The account has expired";
   if (Array.isArray(d.fields) && d.fields.length) return `changed: ${d.fields.join(", ")}`;
   return "";
+}
+
+function Phrase({ phrase, target, muted }: { phrase: string; target: string | null; muted: boolean }) {
+  const tone = muted ? "text-neutral-200" : "";
+  const bold = target && <span className="font-semibold">{target}</span>;
+  if (phrase.includes("{target}")) {
+    const [before, after] = phrase.split("{target}");
+    return <><span className={tone}>{before}</span>{bold ?? "a camera"}<span className={tone}>{after}</span></>;
+  }
+  return <><span className={tone}>{phrase}</span>{bold && <> {bold}</>}</>;
 }
 
 function AuditLog() {
@@ -72,44 +85,61 @@ function AuditLog() {
 
   useEffect(() => void load(null), [load]);
 
+  let lastDay = "";
   return (
-    <main className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-medium">Audit log</h1>
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} className="ml-auto">
-          {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </Select>
-        <Button onClick={() => void load(null)}>Refresh</Button>
-      </div>
+    <main className="max-w-5xl">
+      <PageHeader
+        title="Audit log"
+        context="Sign-ins, changes and recording views, newest first."
+        actions={
+          <>
+            <Select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Show">
+              {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </Select>
+            <Button onClick={() => void load(null)}><RefreshIcon size={16} />Refresh</Button>
+          </>
+        }
+      />
       <ErrorText>{error}</ErrorText>
-      <div className="overflow-x-auto rounded-lg border border-neutral-800">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-neutral-900 text-neutral-400">
-            <tr>
-              <th className="px-3 py-2 font-medium">When</th>
-              <th className="px-3 py-2 font-medium">Who</th>
-              <th className="px-3 py-2 font-medium">What</th>
-              <th className="px-3 py-2 font-medium">Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((e) => (
-              <tr key={e.id} className="border-t border-neutral-800">
-                <td className="whitespace-nowrap px-3 py-2 text-neutral-400">{new Date(e.at).toLocaleString()}</td>
-                <td className="px-3 py-2">{e.username ?? <span className="text-neutral-500">unknown</span>}</td>
-                <td className={`px-3 py-2 ${e.action.endsWith("_failed") || e.action.endsWith("_refused") ? "text-red-400" : ""}`}>
-                  {ACTIONS[e.action] ?? e.action} {e.target_label && <b>{e.target_label}</b>}
-                </td>
-                <td className="px-3 py-2 text-xs text-neutral-400">{describeDetails(e)}</td>
-              </tr>
-            ))}
-            {entries.length === 0 && !error && (
-              <tr><td colSpan={4} className="px-3 py-4 text-neutral-500">Nothing recorded yet.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {nextBefore && <Button onClick={() => void load(nextBefore)} className="self-start">Load older</Button>}
+      {entries.length === 0 && !error ? (
+        <EmptyState icon={<AuditIcon size={32} />} title="Nothing recorded yet">
+          Entries appear here as people sign in, change settings and watch recordings.
+        </EmptyState>
+      ) : (
+        <ol className="rounded-xl border border-bezel/70 bg-console">
+          {entries.map((e) => {
+            const day = formatDay(e.at);
+            const showDay = day !== lastDay;
+            lastDay = day;
+            const failed = e.action.endsWith("_failed") || e.action.endsWith("_refused");
+            const details = describeDetails(e);
+            return (
+              <li key={e.id}>
+                {showDay && (
+                  <div className="sticky top-0 border-b border-bezel/60 bg-console px-5 pt-4 pb-2 font-display text-base font-semibold tracking-wide text-haze first:rounded-t-xl">
+                    {day}
+                  </div>
+                )}
+                <div className="flex items-start gap-4 border-b border-bezel/40 px-5 py-3 last:border-0">
+                  <time className="tabular w-16 shrink-0 pt-0.5 text-sm text-haze">
+                    {new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                  </time>
+                  <span className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${failed ? "bg-tally" : e.action.startsWith("recording.") ? "bg-sodium" : "bg-bezel-strong"}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-sm ${failed ? "text-[#ff8d90]" : "text-phosphor"}`}>
+                      <span className="font-semibold">{e.username ?? "Someone"}</span>{" "}
+                      <Phrase phrase={ACTIONS[e.action] ?? e.action}
+                              target={e.target_label && e.target_label !== e.username ? e.target_label : null} muted={!failed} />
+                    </p>
+                    {details && <p className="mt-0.5 text-xs text-haze">{details}</p>}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {nextBefore && <Button onClick={() => void load(nextBefore)} className="mt-4">Show older entries</Button>}
     </main>
   );
 }

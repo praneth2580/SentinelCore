@@ -3,12 +3,13 @@
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Card, ErrorText, Field, Input } from "@/components/ui";
+import { CloseIcon, MapIcon, PersonIcon } from "@/components/icons";
+import { Button, Card, ErrorText, Field, IconButton, Input, Notice, PageHeader, SuccessText } from "@/components/ui";
 import { api } from "@/lib/api";
 import { can, useAuth } from "@/lib/auth";
 import { convexHull, type Point } from "@/lib/geo";
 import {
-  DEFAULT_ATTRIBUTION, DEFAULT_TILE_URL, pinIcon, textNode, tileLayer, trackColour,
+  CAMERA_GLYPH, DEFAULT_ATTRIBUTION, DEFAULT_TILE_URL, pinIcon, textNode, tileLayer, trackColour,
 } from "@/lib/leaflet-helpers";
 import { useSocketEvent } from "@/lib/socket";
 import type { Camera, MapData, Track } from "@/lib/types";
@@ -18,7 +19,8 @@ const STALE_AFTER_MS = 5000;    // clear the map if the AI engine goes quiet
 
 type TrackShape = { dot: L.CircleMarker; trail: L.Polyline };
 
-function SiteSettings({ map, data, onSaved }: { map: L.Map | null; data: MapData; onSaved: () => void }) {
+function SiteSettings({ map, data, onSaved, onClose }:
+  { map: L.Map | null; data: MapData; onSaved: () => void; onClose: () => void }) {
   const [tileUrl, setTileUrl] = useState(data.settings?.tile_url ?? "");
   const [attribution, setAttribution] = useState(data.settings?.tile_attribution ?? "");
   const [error, setError] = useState("");
@@ -38,7 +40,7 @@ function SiteSettings({ map, data, onSaved }: { map: L.Map | null; data: MapData
           tile_attribution: attribution.trim() || DEFAULT_ATTRIBUTION,
         },
       });
-      setSaved("Saved.");
+      setSaved("Saved. The map now opens on this view.");
       onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -46,13 +48,13 @@ function SiteSettings({ map, data, onSaved }: { map: L.Map | null; data: MapData
   }
 
   return (
-    <Card title="Map settings">
-      <div className="flex flex-col gap-3">
-        <p className="text-sm text-neutral-400">
-          Pan and zoom the map to your site, then save. The current view becomes the site location and
-          the view the map opens with.
+    <Card title="Map settings" actions={<IconButton label="Close map settings" onClick={onClose}><CloseIcon size={18} /></IconButton>}
+          className="shadow-2xl shadow-black/40">
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-haze">
+          Pan and zoom the map to your site, then save. That view becomes the site location and where the map opens.
         </p>
-        <Field label="Tile server URL (leave empty for OpenStreetMap)">
+        <Field label="Map tiles address" hint="Leave empty for OpenStreetMap">
           <Input value={tileUrl} onChange={(e) => setTileUrl(e.target.value)}
                  placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
         </Field>
@@ -60,8 +62,8 @@ function SiteSettings({ map, data, onSaved }: { map: L.Map | null; data: MapData
           <Input value={attribution} onChange={(e) => setAttribution(e.target.value)}
                  placeholder="© OpenStreetMap contributors" />
         </Field>
-        <Button variant="primary" onClick={() => void save()}>Use this view as the site location</Button>
-        {saved && <p className="text-sm text-green-400">{saved}</p>}
+        <Button variant="primary" onClick={() => void save()}>Save this view as the site</Button>
+        <SuccessText>{saved}</SuccessText>
         <ErrorText>{error}</ErrorText>
       </div>
     </Card>
@@ -91,7 +93,8 @@ export default function LiveMap() {
 
   // Create the map once.
   useEffect(() => {
-    const instance = L.map(containerRef.current!, { maxZoom: 22, zoomControl: true }).setView([20, 0], 2);
+    const instance = L.map(containerRef.current!, { maxZoom: 22, zoomControl: false }).setView([20, 0], 2);
+    L.control.zoom({ position: "bottomright" }).addTo(instance);
     camerasLayerRef.current = L.layerGroup().addTo(instance);
     tracksLayerRef.current = L.layerGroup().addTo(instance);
     setMap(instance);
@@ -130,10 +133,10 @@ export default function LiveMap() {
     for (const calibration of data.calibrations) {
       const name = cameraName(calibration.camera_id);
       L.polygon(convexHull(calibration.map_points as Point[]), {
-        color: "#0ea5e9", weight: 1, fillOpacity: 0.08, interactive: true,
+        color: "#8fb3d4", weight: 1, opacity: 0.7, fillOpacity: 0.07, dashArray: "4 4", interactive: true,
       }).bindTooltip(textNode(`${name}: calibrated area`)).addTo(layer);
       if (calibration.camera_lat !== null && calibration.camera_lng !== null) {
-        L.marker([calibration.camera_lat, calibration.camera_lng], { icon: pinIcon("📷", "camera") })
+        L.marker([calibration.camera_lat, calibration.camera_lng], { icon: pinIcon(CAMERA_GLYPH, "camera") })
           .bindTooltip(textNode(name)).addTo(layer);
       }
     }
@@ -157,15 +160,15 @@ export default function LiveMap() {
       if (!shape) {
         const colour = trackColour(track.id);
         shape = {
-          trail: L.polyline([], { color: colour, weight: 3, opacity: 0.6 }).addTo(layer),
-          dot: L.circleMarker(position, { radius: 7, color: "#fff", weight: 2, fillColor: colour, fillOpacity: 1 })
+          trail: L.polyline([], { color: colour, weight: 3, opacity: 0.55, lineCap: "round" }).addTo(layer),
+          dot: L.circleMarker(position, { radius: 7, color: "#0f1923", weight: 2.5, fillColor: colour, fillOpacity: 1 })
             .addTo(layer),
         };
         shapesRef.current.set(track.id, shape);
       }
       shape.dot.setLatLng(position);
       shape.dot.bindTooltip(textNode(
-        `Person · ${track.speed.toFixed(1)} m/s · ${track.camera_ids.map(cameraName).join(", ")}`,
+        `Person seen by ${track.camera_ids.map(cameraName).join(", ")}, moving ${track.speed.toFixed(1)} m/s`,
       ));
       const trail = (shape.trail.getLatLngs() as L.LatLng[]).concat(position).slice(-TRAIL_POINTS);
       shape.trail.setLatLngs(trail);
@@ -191,45 +194,70 @@ export default function LiveMap() {
   }, [clearTracks]);
 
   const isOperator = can(user, "map.manage");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (data && !data.settings && isOperator) setSettingsOpen(true);
+  }, [data, isOperator]);
+  // Leaflet needs to know when its container changes size.
+  useEffect(() => { map?.invalidateSize(); }, [map, settingsOpen]);
 
   return (
-    <main className="flex flex-col gap-4 lg:flex-row">
-      <section className="flex-1">
-        {data && !data.settings && (
-          <p className="mb-3 rounded-md border border-amber-700 bg-amber-950 px-3 py-2 text-sm text-amber-200">
-            The map isn&apos;t set up yet.{" "}
-            {isOperator ? "Zoom to your site and save it under Map settings." : "Ask an Administrator to set it up."}
-          </p>
-        )}
-        <div ref={containerRef} className="h-[70vh] w-full overflow-hidden rounded-lg border border-neutral-800" />
-        <ErrorText>{error}</ErrorText>
-      </section>
-      <aside className="flex w-full flex-col gap-4 lg:w-80">
-        <Card title={`People on the map: ${tracks.length}`}>
-          {tracks.length === 0 ? (
-            <p className="text-sm text-neutral-500">
-              Nobody is being tracked right now. People appear here when calibrated cameras see them.
+    <>
+      <PageHeader
+        title="Map"
+        context={<span className="tabular">{tracks.length === 0 ? "Nobody on the map right now" : `${tracks.length} ${tracks.length === 1 ? "person" : "people"} on the map right now`}</span>}
+        actions={isOperator && data && !settingsOpen && <Button onClick={() => setSettingsOpen(true)}>Map settings</Button>}
+      />
+      {data && !data.settings && !isOperator && (
+        <div className="mb-4"><Notice tone="warn">The map isn&apos;t set up yet. Ask an Administrator to place your site on it.</Notice></div>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <div className="relative">
+        <div ref={containerRef} className="map-night h-[calc(100dvh-13rem)] min-h-[420px] w-full overflow-hidden rounded-xl ring-1 ring-bezel md:h-[calc(100dvh-9.5rem)]" />
+
+        {/* People, floating over the map. */}
+        <div className="pointer-events-none absolute top-3 left-3 z-[1000] w-[min(18rem,calc(100%-1.5rem))]">
+          <div className="pointer-events-auto rounded-xl border border-bezel bg-console/92 p-3 backdrop-blur">
+            <div className="flex items-center gap-2 px-1">
+              <PersonIcon size={16} className="text-sodium" />
+              <span className="font-display text-base font-semibold tracking-wide">People</span>
+              <span className="tabular ml-auto rounded-full bg-night px-2 text-sm text-phosphor">{tracks.length}</span>
+            </div>
+            {tracks.length === 0 ? (
+              <p className="mt-2 px-1 text-sm text-haze">
+                People appear here as calibrated cameras see them. Positions are anonymous and never stored.
+              </p>
+            ) : (
+              <ul className="mt-2 max-h-64 space-y-0.5 overflow-y-auto">
+                {tracks.map((track) => (
+                  <li key={track.id}>
+                    <button className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left text-sm hover:bg-console-raised"
+                            onClick={() => map?.panTo([track.lat, track.lng])}>
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-night" style={{ background: trackColour(track.id) }} />
+                      <span className="flex-1 truncate">{track.camera_ids.map(cameraName).join(", ")}</span>
+                      <span className="tabular text-haze">{track.speed.toFixed(1)} m/s</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        {data && data.calibrations.length === 0 && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-6 z-[1000] flex justify-center px-4">
+            <p className="pointer-events-auto flex items-center gap-2 rounded-full border border-bezel bg-console/92 px-4 py-2 text-sm text-haze backdrop-blur">
+              <MapIcon size={16} />No cameras are placed on the map yet. Use Place on map on the Cameras page.
             </p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              {tracks.map((track) => (
-                <li key={track.id}>
-                  <button className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-neutral-900"
-                          onClick={() => map?.panTo([track.lat, track.lng])}>
-                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: trackColour(track.id) }} />
-                    <span className="flex-1 text-neutral-300">{track.camera_ids.map(cameraName).join(", ")}</span>
-                    <span className="text-neutral-500">{track.speed.toFixed(1)} m/s</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-3 text-xs text-neutral-500">
-            Tracks are anonymous and live only; positions are not stored.
-          </p>
-        </Card>
-        {isOperator && data && <SiteSettings map={map} data={data} onSaved={load} />}
-      </aside>
-    </main>
+          </div>
+        )}
+
+        {isOperator && data && settingsOpen && (
+          <div className="absolute top-3 right-3 z-[1000] w-[min(22rem,calc(100%-1.5rem))] animate-sheet">
+            <SiteSettings map={map} data={data} onSaved={load} onClose={() => setSettingsOpen(false)} />
+          </div>
+        )}
+      </div>
+    </>
   );
 }
