@@ -8,6 +8,8 @@ Built with privacy, performance, and reliability in mind, SentinelCore aims to m
 
 > *Your cameras. Your server. Your data. Your control.*
 
+**Website:** [praneth2580.github.io/SentinelCore](https://praneth2580.github.io/SentinelCore/)
+
 ---
 
 ## ✨ Vision & Features
@@ -155,6 +157,7 @@ SentinelCore/
 │   ├── cmd/scmanager/       Updater in the stack, plus install/update/rollback steps
 │   ├── cmd/scbundle/        Builds and signs releases, offline files and installers
 │   └── docker/              Release images for the database, video server and updater
+├── site/                    The landing page, published to GitHub Pages (plain HTML, CSS, JS)
 ├── scripts/                 download-models.sh: fetches the YOLOX person model
 ├── data/models/             Local AI models (not committed)
 ├── docker-compose.yml       Development and source installs

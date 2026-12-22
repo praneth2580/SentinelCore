@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SentinelCore: CCTV that stays in your house</title>
+  <meta name="description" content="SentinelCore is a self-hosted CCTV and NVR. It records your IP cameras, spots people with AI that runs on your own computer, and sends the picture to your phone. No subscription, no cloud account.">
+  <meta name="theme-color" content="#0f1923">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="SentinelCore: CCTV that stays in your house">
+  <meta property="og:description" content="Self-hosted CCTV with local AI and phone alerts. No subscription, no cloud account.">
+  <meta property="og:image" content="https://praneth2580.github.io/SentinelCore/assets/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="fonts/barlow-condensed-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="./" aria-label="SentinelCore home">
+        <img src="assets/icon.svg" alt="" width="32" height="32">
+        <span>SentinelCore</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="#features">What it does</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#install">Install</a>
+        <a href="#updates">Updates</a>
+        <a class="nav-gh" href="https://github.com/praneth2580/SentinelCore">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero: the camera wall -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <h1>CCTV that stays in your house.</h1>
+          <p class="lede">
+            SentinelCore records your IP cameras, notices people with AI that runs on your own computer,
+            and sends the picture to your phone. No subscription, no cloud account, and it keeps
+            recording when the internet goes down.
+          </p>
+          <div class="cta">
+            <a class="btn btn-primary" href="#install" data-download-primary>Download SentinelCore Setup</a>
+            <a class="btn btn-ghost" href="https://github.com/praneth2580/SentinelCore">Source on GitHub</a>
+          </div>
+          <p class="fine" data-download-note>For Windows, Mac, Linux and Raspberry Pi. Needs Docker.</p>
+        </div>
+
+        <figure class="wall" aria-label="Illustration: four night-time camera views in the SentinelCore portal, with a person detected on the driveway camera">
+          <div class="wall-bar">
+            <span class="wall-title">Live</span>
+            <span class="wall-meta"><span class="dot dot-signal"></span>4 cameras online</span>
+          </div>
+          <div class="feeds">
+            <div class="feed feed-hit">
+              <svg viewBox="0 0 320 180" aria-hidden="true">
+                <rect width="320" height="180" fill="#1a232c"/>
+                <path d="M0 108 L320 92 L320 180 L0 180Z" fill="#232e38"/>
+                <path d="M120 180 L176 98 L214 97 L300 180Z" fill="#2b3742"/>
+                <path d="M160 180 L193 98" stroke="#3a4753" stroke-width="2" stroke-dasharray="7 9"/>
+                <rect x="18" y="52" width="74" height="56" fill="#202a33"/>
+                <path d="M12 56 L55 30 L98 56Z" fill="#26313b"/>
+                <rect x="40" y="76" width="18" height="32" fill="#151d24"/>
+                <rect x="66" y="68" width="16" height="12" fill="#4a5560" opacity=".55"/>
+                <g class="car"><path d="M214 128 l10 -20 h46 l14 20 h10 v18 h-92 v-18Z" fill="#323e49"/><path d="M228 110 h38 l9 16 h-56Z" fill="#1b242c"/><circle cx="226" cy="147" r="8" fill="#10171d"/><circle cx="282" cy="147" r="8" fill="#10171d"/></g>
+                <g class="walker"><circle cx="146" cy="96" r="6.5" fill="#56626d"/><path d="M139 104 h14 l3 30 h-6 l-2 22 h-5 l-1 -22 h-2 l-1 22 h-5 l-1 -22 h-5Z" fill="#4c5863"/></g>
+                <g class="box"><rect x="127" y="84" width="38" height="78" fill="none" stroke="#f5a524" stroke-width="2" rx="2"/><rect x="127" y="70" width="70" height="14" fill="#f5a524" rx="2"/><text x="131" y="80.5" font-size="10" font-weight="600" fill="#0f1923">Person 94%</text></g>
+              </svg>
+              <span class="osd osd-name">Driveway</span>
+              <span class="osd osd-time"><span class="dot dot-tally"></span><span data-clock>21:47:08</span></span>
+            </div>
+            <div class="feed">
+              <svg viewBox="0 0 320 180" aria-hidden="true">
+                <rect width="320" height="180" fill="#1b242d"/>
+                <radialGradient id="porch" cx=".5" cy=".2" r=".6"><stop offset="0" stop-color="#5d6770" stop-opacity=".55"/><stop offset="1" stop-color="#1b242d" stop-opacity="0"/></radialGradient>
+                <rect width="320" height="180" fill="url(#porch)"/>
+                <rect x="122" y="34" width="76" height="128" fill="#252f39" stroke="#36424e" stroke-width="3"/>
+                <rect x="134" y="48" width="52" height="40" fill="#1d262f"/>
+                <rect x="134" y="98" width="52" height="52" fill="#1d262f"/>
+                <circle cx="184" cy="104" r="3" fill="#6b7782"/>
+                <rect x="0" y="162" width="320" height="18" fill="#2a3540"/>
+                <rect x="212" y="138" width="34" height="24" fill="#3a4651"/><path d="M212 146 h34 M229 138 v24" stroke="#2a3540" stroke-width="2"/>
+                <circle cx="160" cy="20" r="5" fill="#8d979f"/>
+              </svg>
+              <span class="osd osd-name">Front door</span>
+              <span class="osd osd-time"><span class="dot dot-tally"></span><span data-clock>21:47:08</span></span>
+            </div>
+            <div class="feed">
+              <svg viewBox="0 0 320 180" aria-hidden="true">
+                <rect width="320" height="180" fill="#19222b"/>
+                <circle cx="262" cy="34" r="12" fill="#3f4a54"/>
+                <path d="M0 120 C80 110 220 116 320 108 V180 H0Z" fill="#202a33"/>
+                <g fill="#28333d">
+                  <rect x="0" y="88" width="14" height="42"/><rect x="18" y="86" width="14" height="44"/><rect x="36" y="88" width="14" height="42"/><rect x="54" y="86" width="14" height="44"/><rect x="72" y="88" width="14" height="42"/><rect x="90" y="86" width="14" height="44"/>
+                </g>
+                <path d="M196 132 v-40" stroke="#2c3741" stroke-width="8"/>
+                <circle cx="196" cy="72" r="30" fill="#25303a"/><circle cx="176" cy="88" r="20" fill="#25303a"/><circle cx="218" cy="86" r="22" fill="#25303a"/>
+                <rect x="244" y="132" width="44" height="6" fill="#2e3944"/><path d="M248 138 v14 M284 138 v14" stroke="#2e3944" stroke-width="3"/>
+              </svg>
+              <span class="osd osd-name">Back garden</span>
+              <span class="osd osd-time"><span class="dot dot-tally"></span><span data-clock>21:47:08</span></span>
+            </div>
+            <div class="feed">
+              <svg viewBox="0 0 320 180" aria-hidden="true">
+                <rect width="320" height="180" fill="#1a232c"/>
+                <rect x="40" y="26" width="240" height="134" fill="#222c36"/>
+                <g stroke="#2e3944" stroke-width="2"><path d="M40 60 h240 M40 93 h240 M40 126 h240"/></g>
+                <rect x="40" y="160" width="240" height="20" fill="#29343f"/>
+                <rect x="290" y="70" width="8" height="12" fill="#6d7882" opacity=".6"/>
+              </svg>
+              <span class="osd osd-name">Garage</span>
+              <span class="osd osd-time"><span class="dot dot-tally"></span><span data-clock>21:47:08</span></span>
+            </div>
+          </div>
+          <div class="toast" role="presentation">
+            <img src="assets/icon.svg" alt="" width="28" height="28">
+            <div>
+              <strong>Person on Driveway</strong>
+              <span>Just now. Tap to see the picture.</span>
+            </div>
+          </div>
+          <figcaption class="sr-only">An illustration, not real footage.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- What it does -->
+    <section id="features" class="section">
+      <div class="wrap">
+        <h2 class="section-title">What it does</h2>
+
+        <div class="feature">
+          <div class="feature-copy">
+            <h3>Every camera, live, on any screen</h3>
+            <p>
+              Watch all your cameras in the browser on a computer, phone or tablet, with almost no delay.
+              Scroll back through recordings on a timeline that marks when something happened, and see
+              every camera on a map of your property.
+            </p>
+            <p class="small">Works with RTSP cameras, which is nearly all IP cameras. Recordings are kept for as many days as you choose.</p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="timeline">
+              <div class="tl-row"><span class="tl-label">Driveway</span><div class="tl-track"><i style="--at:12%"></i><i style="--at:38%"></i><i class="hot" style="--at:71%"></i><i style="--at:74%"></i></div></div>
+              <div class="tl-row"><span class="tl-label">Front door</span><div class="tl-track"><i style="--at:22%"></i><i class="hot" style="--at:55%"></i></div></div>
+              <div class="tl-row"><span class="tl-label">Back garden</span><div class="tl-track"><i style="--at:8%"></i><i style="--at:88%"></i></div></div>
+              <div class="tl-row"><span class="tl-label">Garage</span><div class="tl-track"><i style="--at:64%"></i></div></div>
+              <div class="tl-scale"><span>18:00</span><span>20:00</span><span>22:00</span><span>00:00</span></div>
+              <div class="tl-head" style="--at:71%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature feature-flip">
+          <div class="feature-copy">
+            <h3>AI that runs on your computer</h3>
+            <p>
+              SentinelCore looks for people in every camera itself, on your own hardware, and keeps
+              only what matters: the moment, the picture and which camera saw it. Nothing is sent to a
+              cloud service to be analysed.
+            </p>
+            <p class="small">Person and motion detection today, on an ordinary CPU. Face recognition is planned.</p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="detect">
+              <div class="detect-frame">
+                <svg viewBox="0 0 200 150"><rect width="200" height="150" fill="#1d2630"/><path d="M0 110 L200 100 V150 H0Z" fill="#26313b"/><circle cx="96" cy="52" r="10" fill="#5a6671"/><path d="M84 64 h24 l5 46 h-9 l-3 34 h-8 l-1 -34 h-2 l-1 34 h-8 l-3 -34 h-9Z" fill="#4e5a65"/><rect x="72" y="36" width="50" height="112" fill="none" stroke="#f5a524" stroke-width="2.5" rx="2"/></svg>
+              </div>
+              <dl class="detect-facts">
+                <div><dt>Seen</dt><dd>Person</dd></div>
+                <div><dt>Confidence</dt><dd><span class="meter"><span style="width:94%"></span></span> 94%</dd></div>
+                <div><dt>Camera</dt><dd>Driveway</dd></div>
+                <div><dt>Where it ran</dt><dd>This computer</dd></div>
+              </dl>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature">
+          <div class="feature-copy">
+            <h3>The picture, on your phone, in seconds</h3>
+            <p>
+              Get a phone notification, a Telegram message, an ntfy push or an email with the snapshot
+              of what was seen. Each person picks their own cameras, hours and days, and quiet periods
+              keep the garden camera from waking you at 3am.
+            </p>
+            <p class="small">Camera offline and back online alerts too, so you know if a camera stops recording.</p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="phone">
+              <div class="phone-time">21:47</div>
+              <div class="note note-big">
+                <div class="note-head"><img src="assets/icon.svg" alt="" width="18" height="18"> SentinelCore <span>now</span></div>
+                <strong>Person on Driveway</strong>
+                <div class="note-pic"><svg viewBox="0 0 160 80"><rect width="160" height="80" fill="#202a33"/><path d="M0 60 L160 52 V80 H0Z" fill="#2a3540"/><circle cx="74" cy="30" r="6" fill="#5a6671"/><path d="M67 37 h14 l3 26 h-20Z" fill="#4e5a65"/><rect x="60" y="20" width="30" height="50" fill="none" stroke="#f5a524" stroke-width="2"/></svg></div>
+              </div>
+              <div class="note">
+                <div class="note-head"><span class="tg"></span> Telegram <span>2 min</span></div>
+                <strong>Front door: motion</strong>
+              </div>
+              <div class="note">
+                <div class="note-head"><img src="assets/icon.svg" alt="" width="18" height="18"> SentinelCore <span>1 h</span></div>
+                <strong>Garage camera is back online</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature feature-flip">
+          <div class="feature-copy">
+            <h3>Everyone gets their own key</h3>
+            <p>
+              Give family, staff or a neighbour their own account. Decide what each type of user may do
+              and which cameras they can see, set an end date for a house-sitter, and read the audit log
+              to see who did what.
+            </p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <ol class="audit">
+              <li><span class="who">Asha</span><span>watched <b>Front door</b> live</span><time>21:52</time></li>
+              <li><span class="who">You</span><span>gave <b>House-sitter</b> access until Sunday</span><time>18:10</time></li>
+              <li><span class="who">Ravi</span><span>downloaded a recording from <b>Garage</b></span><time>14:03</time></li>
+              <li><span class="who">You</span><span>turned off <b>Back garden</b> alerts at night</span><time>09:30</time></li>
+            </ol>
+          </div>
+        </div>
+
+        <dl class="extras">
+          <div><dt>Installs like an app</dt><dd>Add it to the home screen on Android, iPhone or a computer. No app store needed.</dd></div>
+          <div><dt>Away from home</dt><dd>Reach it securely over your own VPN, such as Tailscale. No ports opened to the internet.</dd></div>
+          <div><dt>One look at everything</dt><dd>The overview shows today's activity, which cameras are up and how full the disk is.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- Privacy -->
+    <section id="privacy" class="section section-band">
+      <div class="wrap">
+        <h2 class="section-title">What leaves your house</h2>
+        <p class="section-lede">Very little, and only what you switch on.</p>
+        <div class="house">
+          <div class="house-in">
+            <h3>Stays on your computer</h3>
+            <ul>
+              <li>Live video and every recording</li>
+              <li>What the AI saw, and the pictures</li>
+              <li>Accounts, passwords and the audit log</li>
+              <li>Camera passwords and settings</li>
+            </ul>
+            <p class="small">All of it keeps working with the internet unplugged.</p>
+          </div>
+          <div class="house-out">
+            <h3>Leaves only if you turn it on</h3>
+            <ul>
+              <li>An alert and its picture, to the service you chose: Telegram, ntfy, email or your phone's push service</li>
+              <li>A daily question to GitHub: is there a newer version? You can turn this off.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install -->
+    <section id="install" class="section">
+      <div class="wrap">
+        <h2 class="section-title">Set it up in a few minutes</h2>
+        <ol class="steps">
+          <li>
+            <h3>Install Docker</h3>
+            <p><a href="https://docs.docker.com/desktop/">Docker Desktop</a> on Windows and Mac, or <a href="https://docs.docker.com/engine/install/">Docker Engine</a> on Linux. SentinelCore runs inside it.</p>
+          </li>
+          <li>
+            <h3>Open SentinelCore Setup</h3>
+            <p>It checks the computer, asks for your Administrator account and starts everything.</p>
+          </li>
+          <li>
+            <h3>Add your cameras</h3>
+            <p>Sign in from any browser on your network and add each camera's address.</p>
+          </li>
+        </ol>
+
+        <div class="tabs" data-tabs>
+          <div class="tablist" role="tablist" aria-label="Choose your computer">
+            <button role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="true" data-os="windows">Windows</button>
+            <button role="tab" id="tab-mac" aria-controls="panel-mac" aria-selected="false" tabindex="-1" data-os="mac">Mac</button>
+            <button role="tab" id="tab-linux" aria-controls="panel-linux" aria-selected="false" tabindex="-1" data-os="linux">Linux PC</button>
+            <button role="tab" id="tab-server" aria-controls="panel-server" aria-selected="false" tabindex="-1" data-os="server">Server or Raspberry Pi</button>
+          </div>
+
+          <div class="panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows">
+            <div class="dl-row">
+              <a class="btn btn-primary" data-asset="windows-x64" href="https://github.com/praneth2580/SentinelCore/releases/latest">Download for Windows</a>
+              <a class="btn btn-ghost" data-asset="windows-arm64" href="https://github.com/praneth2580/SentinelCore/releases/latest">Windows on ARM</a>
+            </div>
+            <p class="small">Windows 10 or 11. The first time, SmartScreen may warn that the app isn't recognised: choose <b>More info</b>, then <b>Run anyway</b>.</p>
+          </div>
+          <div class="panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" hidden>
+            <div class="dl-row">
+              <a class="btn btn-primary" data-asset="macos-apple-silicon" href="https://github.com/praneth2580/SentinelCore/releases/latest">Download for Apple silicon</a>
+              <a class="btn btn-ghost" data-asset="macos-intel" href="https://github.com/praneth2580/SentinelCore/releases/latest">Mac with Intel</a>
+            </div>
+            <p class="small">Unzip it, then right-click <b>SentinelCore Setup</b> and choose <b>Open</b> the first time, because the app isn't notarised yet.</p>
+          </div>
+          <div class="panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" hidden>
+            <div class="dl-row">
+              <a class="btn btn-primary" data-asset="linux-x64" href="https://github.com/praneth2580/SentinelCore/releases/latest">Download for Linux (x64)</a>
+              <a class="btn btn-ghost" data-asset="linux-arm64" href="https://github.com/praneth2580/SentinelCore/releases/latest">ARM 64-bit</a>
+            </div>
+            <p class="small">Make it executable (<code>chmod +x</code>) and open it. Setup opens in your browser.</p>
+          </div>
+          <div class="panel" role="tabpanel" id="panel-server" aria-labelledby="tab-server" hidden>
+            <p>On a server without a screen, or a 64-bit Raspberry Pi, run this. Setup asks its questions in the terminal.</p>
+            <div class="cmd">
+              <code id="install-cmd">curl -fsSL https://github.com/praneth2580/SentinelCore/releases/latest/download/install.sh | sh</code>
+              <button class="copy" type="button" data-copy="install-cmd">Copy</button>
+            </div>
+            <p class="small">The script checks the download against the release's checksums before running it. Read it first if you like: it's short.</p>
+          </div>
+        </div>
+        <p class="small offline-note">No internet on that computer? Download the offline file from the <a href="https://github.com/praneth2580/SentinelCore/releases/latest">release page</a> on another one and put it next to Setup.</p>
+      </div>
+    </section>
+
+    <!-- Updates -->
+    <section id="updates" class="section section-band">
+      <div class="wrap feature">
+        <div class="feature-copy">
+          <h2 class="section-title">Updates that undo themselves</h2>
+          <p>
+            When a new version is out, the Administrator clicks <b>Update</b> on the System page.
+            SentinelCore backs up its database, switches over, and checks that the new version works.
+            If it doesn't start properly, SentinelCore puts the old version and its data back by itself
+            and tells you why.
+          </p>
+          <p class="small">
+            Every release is signed, and SentinelCore refuses anything that doesn't match the signature.
+            Computers without internet update from a file instead.
+          </p>
+        </div>
+        <div class="feature-visual" aria-hidden="true">
+          <div class="update-card">
+            <div class="update-title">Updating to version 0.3.0</div>
+            <ul class="update-steps">
+              <li class="done">Back up the database</li>
+              <li class="done">Switch to the new version</li>
+              <li class="running">Check that it works</li>
+              <li>Finish</li>
+            </ul>
+            <p class="update-note">Live view and recording pause for a minute or two while it restarts.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Status and stack -->
+    <section class="section">
+      <div class="wrap status">
+        <div>
+          <h2 class="section-title">Where it's up to</h2>
+          <p>
+            SentinelCore is young and being built in the open. Live view, recording, person detection,
+            alerts, users and rights, the installer and updates work today. Face recognition is planned,
+            and the first hardware target is up to eight cameras on one Linux PC.
+          </p>
+          <p><a class="link-strong" href="https://github.com/praneth2580/SentinelCore/issues">Report a problem or suggest something</a></p>
+        </div>
+        <div>
+          <h3 class="stack-title">Built with</h3>
+          <ul class="stack">
+            <li>Next.js</li><li>Node.js</li><li>PostgreSQL</li><li>pgvector</li><li>MediaMTX</li><li>Python</li><li>OpenCV</li><li>ONNX Runtime</li><li>YOLOX</li><li>Docker</li><li>Go</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <div class="brand">
+        <img src="assets/icon.svg" alt="" width="24" height="24">
+        <span>SentinelCore</span>
+      </div>
+      <p>Your cameras. Your server. Your data.</p>
+      <nav aria-label="Project links">
+        <a href="https://github.com/praneth2580/SentinelCore">GitHub</a>
+        <a href="https://github.com/praneth2580/SentinelCore/releases">Releases</a>
+        <a href="https://github.com/praneth2580/SentinelCore/issues">Issues</a>
+      </nav>
+      <p class="fine">License to be decided. Use cameras only where you're allowed to. Barlow typeface under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
+    </div>
+  </footer>
+</body>
+</html>
