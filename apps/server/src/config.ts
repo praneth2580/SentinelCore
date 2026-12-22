@@ -1,3 +1,5 @@
+import path from "node:path";
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
@@ -25,12 +27,28 @@ export const config = {
 
   // Created on first start if there are no users yet.
   adminUsername: process.env.ADMIN_USERNAME || "admin",
-  adminPassword: process.env.ADMIN_PASSWORD ?? "",
+  // The installer passes the password base64-encoded, so any character survives the .env file.
+  adminPassword: process.env.ADMIN_PASSWORD_B64
+    ? Buffer.from(process.env.ADMIN_PASSWORD_B64, "base64").toString("utf8")
+    : (process.env.ADMIN_PASSWORD ?? ""),
 
   mediamtxApiUrl: (process.env.MEDIAMTX_API_URL ?? "http://localhost:9997").replace(/\/$/, ""),
   mediamtxPlaybackUrl: (process.env.MEDIAMTX_PLAYBACK_URL ?? "http://localhost:9996").replace(/\/$/, ""),
   recordingRetentionDays: Number(process.env.RECORDING_RETENTION_DAYS ?? 7),
   auditRetentionDays: Number(process.env.AUDIT_RETENTION_DAYS ?? 365),
+
+  // Event snapshots (the picture saved with each detection).
+  snapshotDir: path.resolve(process.env.SNAPSHOT_DIR ?? "data/snapshots"),
+  snapshotRetentionDays: Number(process.env.SNAPSHOT_RETENTION_DAYS ?? 30),
+
+  // This release, set in the image by the release bundler ("dev" for builds from source).
+  version: process.env.SENTINELCORE_VERSION || "dev",
+  // The updater, present when SentinelCore was set up with the installer.
+  updaterUrl: (process.env.UPDATER_URL ?? "").replace(/\/$/, ""),
+  updaterToken: process.env.UPDATER_TOKEN ?? "",
+
+  // MediaMTX's recordings folder, read-only, for disk usage on the dashboard. Optional.
+  recordingsDir: process.env.RECORDINGS_DIR ? path.resolve(process.env.RECORDINGS_DIR) : null,
 };
 
 // Username MediaMTX sees for internal clients (AI engine, backend), with internalApiToken as password.

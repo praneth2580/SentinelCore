@@ -1,6 +1,8 @@
 import { Router } from "express";
-import { cameraScope } from "../auth/access.js";
+import type { NextFunction, Request, Response } from "express";
+import { cameraScope, canSeeCamera } from "../auth/access.js";
 import { pool } from "../db.js";
+import { readEventSnapshot, verifySnapshotToken } from "../event-snapshots.js";
 import { isUuid, parseDate } from "../validation.js";
 
 export const eventsRouter = Router();
@@ -26,4 +28,39 @@ eventsRouter.get("/", async (req, res) => {
     [limit, cameraId, from, to, cameraScope(req.user!)],
   );
   res.json(rows);
+});
+
+async function sendSnapshot(res: Response, eventId: string, allowed: (cameraId: string | null) => boolean): Promise<void> {
+  const { rows } = await pool.query<{ camera_id: string | null; snapshot_path: string | null }>(
+    "SELECT camera_id, snapshot_path FROM events WHERE id = $1", [eventId],
+  );
+  const event = rows[0];
+  const jpeg = event?.snapshot_path && allowed(event.camera_id) ? await readEventSnapshot(event.snapshot_path) : null;
+  if (!jpeg) {
+    res.status(404).json({ error: "no picture for this event" });
+    return;
+  }
+  res.set({ "content-type": "image/jpeg", "cache-control": "private, max-age=86400" }).send(jpeg);
+}
+
+/**
+ * The picture saved with an event, for links in phone notifications (signed, expire after 7 days).
+ * Mounted before sign-in is required; without a token it falls through to the signed-in route.
+ */
+export async function eventSnapshotByToken(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const { id } = req.params as { id: string };
+  if (typeof req.query.t !== "string" || !isUuid(id)) return next();
+  if (!verifySnapshotToken(req.query.t, id)) {
+    res.status(403).json({ error: "this picture link has expired" });
+    return;
+  }
+  await sendSnapshot(res, id, () => true);
+}
+
+eventsRouter.get("/:id/snapshot", async (req, res) => {
+  if (!isUuid(req.params.id)) {
+    res.status(404).json({ error: "no picture for this event" });
+    return;
+  }
+  await sendSnapshot(res, req.params.id, (cameraId) => canSeeCamera(req.user!, cameraId));
 });

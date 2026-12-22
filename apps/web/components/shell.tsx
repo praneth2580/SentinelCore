@@ -6,8 +6,9 @@ import { useEffect, useState, type ComponentType } from "react";
 import { canAny, useAuth } from "@/lib/auth";
 import type { Permission, User } from "@/lib/types";
 import {
-  AccountIcon, AuditIcon, CameraIcon, LiveIcon, MapIcon, Mark, MoreIcon, RecordingsIcon, SignOutIcon, UsersIcon,
+  AccountIcon, AuditIcon, BellIcon, CameraIcon, ChipIcon, LiveIcon, MapIcon, Mark, MoreIcon, OverviewIcon, RecordingsIcon, SignOutIcon, UsersIcon,
 } from "./icons";
+import { OfflineBar } from "./install";
 
 type NavLink = {
   href: string;
@@ -18,12 +19,15 @@ type NavLink = {
 };
 
 const LINKS: NavLink[] = [
-  { href: "/", label: "Live", icon: LiveIcon, anyOf: ["live.view", "events.view"] },
+  { href: "/", label: "Overview", icon: OverviewIcon },
+  { href: "/live", label: "Live", icon: LiveIcon, anyOf: ["live.view", "events.view"] },
   { href: "/map", label: "Map", icon: MapIcon, anyOf: ["map.view"] },
   { href: "/recordings", label: "Recordings", icon: RecordingsIcon, anyOf: ["recordings.view"] },
+  { href: "/alerts", label: "Alerts", icon: BellIcon, anyOf: ["events.view"] },
   { href: "/cameras", label: "Cameras", icon: CameraIcon, anyOf: ["cameras.manage", "cameras.calibrate"] },
   { href: "/users", label: "Users", icon: UsersIcon, administrator: true },
   { href: "/audit", label: "Audit log", icon: AuditIcon, anyOf: ["audit.view"] },
+  { href: "/system", label: "System", icon: ChipIcon, administrator: true },
 ];
 
 function visible(link: NavLink, user: User): boolean {
@@ -55,7 +59,7 @@ function Rail({ links }: { links: NavLink[] }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   return (
-    <nav aria-label="Main" className="fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col items-center border-r border-bezel/70 bg-console py-4 md:flex">
+    <nav aria-label="Main" className="fixed inset-y-0 left-0 z-30 hidden w-[88px] flex-col items-center border-r border-bezel/70 bg-console pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] md:flex">
       <Link href="/" aria-label="SentinelCore home" className="mb-6 rounded-lg p-1">
         <Mark size={34} />
       </Link>
@@ -169,7 +173,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh md:pl-[88px]">
       <Rail links={links} />
-      <div className="px-4 pt-5 pb-28 sm:px-6 md:px-8 md:pt-7 md:pb-10">{children}</div>
+      <div className="px-4 pt-5 pb-28 sm:px-6 md:px-8 md:pt-7 md:pb-10">
+        <OfflineBar />
+        {children}
+      </div>
       <TabBar links={links} />
     </div>
   );

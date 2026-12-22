@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { config } from "../config.js";
 import { pool } from "../db.js";
+import { decodeSnapshot } from "../event-snapshots.js";
 import { recordEvent } from "../events.js";
 import { can, canSeeCamera } from "../auth/access.js";
 import { broadcastEach } from "../realtime.js";
@@ -86,9 +87,14 @@ internalRouter.post("/tracks", (req, res) => {
 });
 
 internalRouter.post("/events", async (req, res) => {
-  const { camera_id, type, label, confidence, metadata } = req.body ?? {};
+  const { camera_id, type, label, confidence, metadata, snapshot_jpeg_base64 } = req.body ?? {};
   if (!isUuid(camera_id) || typeof type !== "string") {
     res.status(400).json({ error: "camera_id (uuid) and type are required" });
+    return;
+  }
+  const snapshot = snapshot_jpeg_base64 === undefined ? null : decodeSnapshot(snapshot_jpeg_base64);
+  if (snapshot_jpeg_base64 !== undefined && !snapshot) {
+    res.status(400).json({ error: "snapshot_jpeg_base64 must be a base64 JPEG of at most 4 MB" });
     return;
   }
   const { rowCount } = await pool.query("SELECT 1 FROM cameras WHERE id = $1", [camera_id]);
@@ -96,5 +102,5 @@ internalRouter.post("/events", async (req, res) => {
     res.status(404).json({ error: "camera not found" });
     return;
   }
-  res.status(201).json(await recordEvent({ camera_id, type, label, confidence, metadata }));
+  res.status(201).json(await recordEvent({ camera_id, type, label, confidence, metadata, snapshot }));
 });

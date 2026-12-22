@@ -79,6 +79,16 @@ html {
 body {
   @apply bg-night font-sans text-base text-phosphor antialiased;
   font-feature-settings: "tnum" 0;
+  /* Installed on iPhone, the page runs under the status bar; keep content below it. */
+  padding-top: env(safe-area-inset-top);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Installed as an app: no rubber-band scrolling past the ends, like other apps. */
+@media (display-mode: standalone) {
+  html, body {
+    overscroll-behavior-y: none;
+  }
 }
 
 /* Times and counts don't jitter as they change. */

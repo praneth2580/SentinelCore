@@ -80,6 +80,7 @@ export type SentinelEvent = {
   type: string;
   label: string | null;
   confidence: number | null;
+  snapshot_path?: string | null;
   occurred_at: string;
 };
 
@@ -116,4 +117,129 @@ export type Track = {
   speed: number;          // metres per second
   heading: number | null; // degrees clockwise from north
   camera_ids: string[];
+};
+
+export type AlertChannel = "push" | "telegram" | "ntfy" | "email";
+
+export type AlertPreferences = {
+  enabled: boolean;
+  paused_until: string | null;
+  on_person: boolean;
+  on_motion: boolean;
+  on_camera_offline: boolean;
+  all_cameras: boolean;
+  camera_ids: string[];
+  schedule_enabled: boolean;
+  schedule_start: string;
+  schedule_end: string;
+  schedule_days: number[];
+  timezone: string;
+  cooldown_minutes: number;
+  push_enabled: boolean;
+  telegram_enabled: boolean;
+  telegram_connected: boolean;
+  ntfy_enabled: boolean;
+  ntfy_topic: string | null;
+  email_enabled: boolean;
+};
+
+export type AlertsOverview = {
+  preferences: AlertPreferences;
+  channels: {
+    push: { available: boolean; public_key: string | null };
+    telegram: { available: boolean; bot_username: string | null };
+    ntfy: { available: boolean; server: string };
+    email: { available: boolean; address: string | null };
+  };
+  portal_url_set: boolean;
+  devices: { id: string; device_label: string; created_at: string; last_used_at: string | null }[];
+  recent: { at: string; channel: AlertChannel; ok: boolean; error: string | null; event_type: string | null; camera_name: string | null }[];
+};
+
+export type NotificationSettings = {
+  portal_url: string | null;
+  telegram_configured: boolean;
+  telegram_bot_username: string | null;
+  smtp_host: string | null;
+  smtp_port: number | null;
+  smtp_secure: boolean;
+  smtp_user: string | null;
+  smtp_password_set: boolean;
+  smtp_from: string | null;
+  smtp_configured: boolean;
+  ntfy_server: string;
+  ntfy_token_set: boolean;
+};
+
+export type DashboardRange = "24h" | "7d" | "30d";
+
+export type DashboardCamera = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  record: boolean;
+  status: CameraStatus;
+  people?: number;
+  motion?: number;
+  went_offline: number;
+  last_activity_at?: string | null;
+  last_offline_at: string | null;
+  analysed_at: string | null;
+  recorded_bytes?: number;
+};
+
+export type Dashboard = {
+  range: DashboardRange;
+  timezone: string;
+  start: string;
+  previous_start: string;
+  cameras: DashboardCamera[];
+  series?: { start: string; people: number; motion: number }[];
+  totals?: { people: number; motion: number; went_offline: number; previous_people: number; previous_motion: number; previous_went_offline: number };
+  recent_people?: SentinelEvent[];
+  my_alerts?: { sent: number; failed: number };
+  system?: {
+    users: { active: number; disabled: number; expiring_soon: number; expired: number };
+    sign_ins: { sign_ins: number; failed: number };
+    alerts: { sent: number; failed: number };
+    ai_seen_at: string | null;
+    storage: { disk: { total: number; free: number } | null; recordings_bytes: number | null; snapshots_bytes: number; measured_at: string } | null;
+  };
+};
+
+// ---- system and updates ----
+
+export type UpdateStepState = "pending" | "running" | "done" | "failed" | "skipped";
+export type UpdateJobState = "running" | "succeeded" | "failed" | "rolled_back" | "interrupted";
+
+export type UpdateJob = {
+  id: string;
+  kind: "install" | "update";
+  from?: string;
+  to: string;
+  source?: "online" | "file";
+  state: UpdateJobState;
+  steps: { id: string; label: string; state: UpdateStepState }[];
+  message: string;
+  error?: string;
+  log: string[];
+  started_at: string;
+  finished_at?: string;
+};
+
+export type SystemStatus = {
+  version: string;
+  managed: boolean;
+  updater_error?: string;
+  updater?: string;
+  platform?: string;
+  busy?: string;
+  auto_check?: boolean;
+  release_source?: string;
+  last_check?: { at: string; ok: boolean; error?: string; latest?: string } | null;
+  available?: { version: string; notes: string; released_at: string; source: "online" | "file" } | null;
+  upload?: { state: "receiving" | "verifying" | "loading" | "ready" | "failed"; message: string; at: string } | null;
+  job?: UpdateJob | null;
+  history?: { id: string; from: string; to: string; state: UpdateJobState; source: string; error?: string; started_at: string; finished_at?: string }[];
+  backups?: { name: string; size: number; at: string }[];
 };

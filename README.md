@@ -40,7 +40,7 @@ One responsive, installable Progressive Web App (PWA), powered by Next.js.
 
 - Desktop CCTV monitoring dashboard.
 - Mobile-friendly camera monitoring.
-- Installable on Android and desktop.
+- Installable on Android, iPhone, iPad and desktop.
 - Real-time event updates.
 - Push notifications.
 - Recording and snapshot access.
@@ -52,12 +52,10 @@ No separate mobile application is required initially.
 
 Stay informed wherever you are.
 
-- In-app notifications.
-- Web Push notifications.
-- Telegram bot integration.
-- Person and face detection alerts.
-- Camera offline/online alerts.
-- Configurable notification rules.
+- Phone notifications (Web Push), Telegram, ntfy and email, with the picture of what was seen.
+- Person, motion and camera offline/online alerts.
+- Each person picks their own cameras, hours and days.
+- Face recognition alerts (planned).
 
 Internet connectivity is optional for external notifications. Local surveillance continues without it.
 
@@ -152,9 +150,15 @@ SentinelCore/
 │       └── tests/           Unit tests (python -m unittest discover -s tests)
 ├── infra/
 │   └── mediamtx/            MediaMTX config: auth hook, WebRTC, recording, playback
+├── packaging/               Go, no dependencies: installer, updater and release bundler
+│   ├── cmd/sentinelcore-installer/   SentinelCore Setup (browser or terminal), every OS
+│   ├── cmd/scmanager/       Updater in the stack, plus install/update/rollback steps
+│   ├── cmd/scbundle/        Builds and signs releases, offline files and installers
+│   └── docker/              Release images for the database, video server and updater
 ├── scripts/                 download-models.sh: fetches the YOLOX person model
 ├── data/models/             Local AI models (not committed)
-├── docker-compose.yml
+├── docker-compose.yml       Development and source installs
+├── VERSION, CHANGELOG.md    The release version and its notes
 └── .env.example
 ```
 
@@ -223,6 +227,84 @@ The first Administrator is created on first start from `ADMIN_USERNAME` and `ADM
 - Changing or resetting a password signs that user out on their other devices.
 
 ## 🚀 Getting Started
+
+### Install with SentinelCore Setup (recommended)
+
+SentinelCore runs in Docker, so first install [Docker Desktop](https://docs.docker.com/desktop/) (Windows, Mac) or [Docker Engine](https://docs.docker.com/engine/install/) (Linux). Then download SentinelCore Setup for your computer from the [latest release](https://github.com/praneth2580/SentinelCore/releases/latest):
+
+| Computer | File |
+|---|---|
+| Windows | `SentinelCore-Setup-<version>-windows-x64.exe` (or `-arm64`) |
+| Mac with Apple silicon / Intel | `SentinelCore-Setup-<version>-macos-apple-silicon.zip` / `-macos-intel.zip` |
+| Linux PC | `sentinelcore-setup-<version>-linux-x64` (or `-arm64`) |
+| Linux server or Raspberry Pi (64-bit) | `curl -fsSL https://github.com/praneth2580/SentinelCore/releases/latest/download/install.sh \| sh` |
+
+Open it. Setup opens in your browser. It:
+
+1. checks Docker;
+2. asks for your Administrator account (ports are under "Ports and other settings");
+3. starts SentinelCore;
+4. adds a SentinelCore shortcut.
+
+On a computer without a desktop it asks in the terminal instead. Run it again later to start, update or remove SentinelCore.
+
+- **No internet on that computer:** put the offline file for it next to Setup, then open Setup. The offline file is `sentinelcore-<version>-linux-amd64.scbundle`, or `-linux-arm64` for ARM; Docker Desktop on Windows and Mac uses `linux-amd64` on Intel/AMD and `linux-arm64` on Apple silicon.
+- **Windows and macOS warnings:** the setup programs aren't code-signed yet.
+  - Windows SmartScreen: click **More info → Run anyway**.
+  - macOS: right-click the app and choose **Open**, or allow it under **System Settings → Privacy & Security**.
+- **Scripts:**
+
+  ```bash
+  SC_ADMIN_PASSWORD='…' ./sentinelcore-setup-<version>-linux-x64 install --yes --port 3000
+  ./sentinelcore-setup-<version>-linux-x64 status | update | restart | uninstall [--remove-data]
+  ```
+
+### Updates
+
+As Administrator, open **System** in the portal.
+
+1. **Find the update.** SentinelCore checks GitHub once a day; you can turn that off. Or click **Check for updates**. On a computer without internet, upload the `.scbundle` offline file instead.
+2. **Start it.** Read what's new, then click **Update**.
+
+The updater then:
+
+- backs up the database;
+- switches every part of SentinelCore to the new version;
+- checks that the new version runs.
+
+If the new version doesn't start properly, it puts the previous version and its database back by itself. It keeps the last five database backups.
+
+Every release is signed. The installer and the updater refuse any release, offline file or image that doesn't match the project's signing key.
+
+Running Setup again offers **Update** too.
+
+Copies installed from source with Docker Compose (below) are updated with `git pull` and `docker compose up -d --build`.
+
+### Making a release
+
+1. Set the new version in `VERSION`.
+2. Describe it under a `## <version>` heading in `CHANGELOG.md`; that text becomes the notes shown before updating.
+3. Push a tag:
+
+   ```bash
+   git tag v0.3.0 && git push origin v0.3.0
+   ```
+
+The [release workflow](.github/workflows/release.yml) then:
+
+- builds the images for Intel/AMD and ARM and pushes them to `ghcr.io`;
+- makes the offline files;
+- builds the installers for every system;
+- signs the release and publishes it on GitHub.
+
+It needs the repository secret `SC_RELEASE_KEY`: the private key from `go run ./cmd/scbundle keygen` (in `packaging/`). The matching public key is `packaging/release.pub`, and it is built into the installer and updater. After the first release, make the `sentinelcore-*` packages public on GitHub.
+
+To build a release on your own computer, for its platform only, with images kept in the local Docker:
+
+```bash
+cd packaging && go run ./cmd/scbundle build      # into release/<version>/
+go run ./cmd/scbundle verify ../release/<version>/sentinelcore-<version>-linux-amd64.scbundle
+```
 
 ### With Docker Compose
 
@@ -310,6 +392,51 @@ The **Map** page shows people moving across a real-world map in real time, as an
 - **Accuracy:** a few hundred milliseconds behind live, and usually within about a metre near the calibration points. It gets worse towards the far edges of a camera's view.
 - **CPU load:** each camera is analysed twice a second. On a CPU, 8 cameras with YOLOX-tiny is roughly the limit. If the CPU struggles, raise `DETECTION_INTERVAL_SECONDS` or use `yolox_nano`.
 - **Map tiles need the internet:** by default the map uses OpenStreetMap's public tiles, which reveals the area you're viewing to their servers. To stay offline, run your own tile server and set its URL under **Map settings**. Tracking itself never needs the internet.
+
+### Alerts
+
+Each person chooses their own alerts on the **Alerts** page:
+
+- **What:** people, motion, and cameras going offline or coming back.
+- **Which cameras:** every camera they can see, or only the ones they pick. Alerts never cover cameras outside their user type.
+- **When:** any time, or only during set hours on chosen days (for example 22:00 to 06:00), in their own time zone. They can also pause alerts for a while.
+- **How often:** at most one alert per camera and kind every few minutes, so a busy scene doesn't flood their phone.
+
+Alerts can arrive four ways. Person alerts include the picture, with the person boxed:
+
+| Way | Setup | Notes |
+| --- | --- | --- |
+| Phone notifications | None. Each person taps "Turn on for this device" | Needs the portal opened over HTTPS (e.g. the Tailscale address). On iPhone, add SentinelCore to the Home Screen first. |
+| Telegram | The Administrator creates a bot with @BotFather and pastes its token under **Alerts → Channels**. Each person then taps "Connect Telegram" | No public address needed: the server asks Telegram for new messages. |
+| ntfy | None for ntfy.sh; or enter your own ntfy server | Each person gets a hard-to-guess topic to subscribe to in the ntfy app. Anyone who knows a topic name can read it. |
+| Email | The Administrator enters an email account (SMTP) under **Alerts → Channels** | Goes to the address on each person's profile. For Gmail, use an app password. |
+
+Set **Portal address** under **Alerts → Channels**, so tapping an alert opens the recording at that moment.
+
+Alerts need the internet to reach phones. Without it, detection, recording and the activity log keep working locally.
+
+**Event pictures:** the picture saved with each detection is shown next to it under Activity and Recordings. Pictures are kept for `SNAPSHOT_RETENTION_DAYS` (default 30); the events stay after that.
+
+### Install as an app
+
+SentinelCore is a Progressive Web App: install it and it opens in its own window, or full screen on a phone, with its own icon.
+
+- **Android, and Chrome or Edge on a computer:** the Overview offers **Install**. The browser's menu also has it.
+- **iPhone and iPad:** in Safari, tap **Share**, then **Add to Home Screen**. On iPhone this is also what allows phone notifications.
+- **Any time:** see **Account → App**.
+
+Browsers install only from a secure address, so this works:
+
+- from `http://localhost` on the PC itself;
+- from the HTTPS Tailscale address (see [Access from anywhere](#access-from-anywhere-tailscale)).
+
+It doesn't work from `http://<lan-ip>:3001`.
+
+What it keeps on the device:
+
+- Only the app's own code, the icons and a "can't reach SentinelCore" page.
+- Never camera pictures, video, recordings or any other data. `/api` and `/media` always go to the server.
+- When the PC is off or Tailscale is disconnected, the app explains which, and reopens by itself once the server answers.
 
 ### Ports
 
@@ -408,7 +535,7 @@ SentinelCore is currently in its planning and architecture stage.
 - [ ] Linux server deployment.
 - [ ] RTSP camera integration.
 - [ ] Multi-camera live dashboard.
-- [ ] Next.js PWA implementation.
+- [x] Next.js PWA implementation.
 - [ ] PostgreSQL integration.
 - [ ] Local video recording and playback.
 - [ ] Offline face detection and recognition.

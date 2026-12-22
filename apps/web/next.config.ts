@@ -18,6 +18,18 @@ const nextConfig: NextConfig = {
   // Browsers call /api and /media on this origin; the web server forwards them. One origin means
   // the session cookie stays first-party, there's no CORS, and remote access (e.g. tailscale serve
   // over HTTPS) needs only this one port.
+  // The service worker must always be fetched fresh, or a fix to it could take a day to arrive.
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${apiUrl}/api/:path*` },

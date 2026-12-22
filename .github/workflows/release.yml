@@ -1,0 +1,58 @@
+# Publishes a SentinelCore release when a version tag is pushed:
+#   1. set the version in VERSION and add its section to CHANGELOG.md
+#   2. git tag v0.3.0 && git push origin v0.3.0
+#
+# Needs the repository secret SC_RELEASE_KEY: the contents of the key made by `scbundle keygen`.
+# Images go to GitHub's container registry (ghcr.io/<owner>/sentinelcore-*). Make those packages
+# public after the first release, so installs and updates can download them without signing in.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches VERSION
+        run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME" || { echo "VERSION says $(cat VERSION), tag is $GITHUB_REF_NAME"; exit 1; }
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: packaging/go.mod
+
+      - name: Test the installer and updater
+        working-directory: packaging
+        run: go test ./...
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the images, offline files and installers
+        working-directory: packaging
+        env:
+          SC_RELEASE_KEY: ${{ secrets.SC_RELEASE_KEY }}
+        run: go run ./cmd/scbundle build --push --platforms linux/amd64,linux/arm64
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(cat VERSION)"
+          jq -r .notes "release/$V/release.json" > notes.md
+          gh release create "v$V" release/"$V"/* --title "SentinelCore $V" --notes-file notes.md

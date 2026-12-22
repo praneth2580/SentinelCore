@@ -70,8 +70,8 @@ export function Field({ label, hint, children, className = "" }:
 }
 
 /** An on/off switch. Same props as a checkbox. */
-export function Toggle({ label, checked, onChange, disabled }:
-  { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+export function Toggle({ label, checked, onChange, disabled, hideLabel = false }:
+  { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; hideLabel?: boolean }) {
   return (
     <label className={`inline-flex cursor-pointer select-none items-center gap-2.5 text-sm ${disabled ? "opacity-50" : ""}`}>
       <input type="checkbox" className="peer sr-only" checked={checked} disabled={disabled}
@@ -81,7 +81,7 @@ export function Toggle({ label, checked, onChange, disabled }:
                        peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sodium
                        after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-phosphor
                        after:transition-transform peer-checked:after:translate-x-4 peer-checked:after:bg-night" />
-      <span className="text-phosphor">{label}</span>
+      <span className={hideLabel ? "sr-only" : "text-phosphor"}>{label}</span>
     </label>
   );
 }

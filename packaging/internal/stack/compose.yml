@@ -1,0 +1,122 @@
+# SentinelCore, as set up by the installer. The updater replaces this file with each new version,
+# so put your own settings in .env (next to this file) instead of editing it.
+
+services:
+  postgres:
+    image: ${IMAGE_PREFIX}sentinelcore-postgres:${SENTINELCORE_VERSION}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mediamtx:
+    image: ${IMAGE_PREFIX}sentinelcore-mediamtx:${SENTINELCORE_VERSION}
+    restart: unless-stopped
+    environment:
+      MTX_AUTHHTTPADDRESS: http://server:4000/mediamtx/auth
+      # Addresses of this computer that viewers can reach (LAN, Tailscale), comma-separated.
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIA_HOSTS:-}
+      # Browsers are told this port, so it must be the same inside and outside the container.
+      MTX_WEBRTCLOCALUDPADDRESS: :${WEBRTC_UDP_PORT:-8189}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - recordings:/recordings
+    ports:
+      - "${RTSP_PORT:-8554}:8554"
+      - "${WEBRTC_UDP_PORT:-8189}:${WEBRTC_UDP_PORT:-8189}/udp"
+
+  server:
+    image: ${IMAGE_PREFIX}sentinelcore-server:${SENTINELCORE_VERSION}
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD_B64: ${ADMIN_PASSWORD_B64:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MEDIAMTX_API_URL: http://mediamtx:9997
+      MEDIAMTX_PLAYBACK_URL: http://mediamtx:9996
+      RECORDING_RETENTION_DAYS: ${RECORDING_RETENTION_DAYS:-7}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      SNAPSHOT_DIR: /app/data/snapshots
+      SNAPSHOT_RETENTION_DAYS: ${SNAPSHOT_RETENTION_DAYS:-30}
+      RECORDINGS_DIR: /recordings
+      UPDATER_URL: http://updater:8080
+      UPDATER_TOKEN: ${UPDATER_TOKEN}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - snapshots:/app/data/snapshots
+      - recordings:/recordings:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: ${IMAGE_PREFIX}sentinelcore-web:${SENTINELCORE_VERSION}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      - server
+
+  ai:
+    image: ${IMAGE_PREFIX}sentinelcore-ai:${SENTINELCORE_VERSION}
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://server:4000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      MEDIAMTX_RTSP_URL: rtsp://mediamtx:8554
+      DETECTION_INTERVAL_SECONDS: ${DETECTION_INTERVAL_SECONDS:-0.5}
+      EVENT_COOLDOWN_SECONDS: ${EVENT_COOLDOWN_SECONDS:-30}
+      MODELS_DIR: /models
+      PERSON_MODEL: ${PERSON_MODEL:-yolox_tiny.onnx}
+      PERSON_CONFIDENCE: ${PERSON_CONFIDENCE:-0.45}
+      ONNX_THREADS: ${ONNX_THREADS:-2}
+      TZ: ${TZ:-UTC}
+    depends_on:
+      - server
+      - mediamtx
+
+  # Installs updates when an Administrator asks for one in the portal. It can control Docker,
+  # so it has no published port: only the backend, on this private network, can reach it.
+  updater:
+    image: ${IMAGE_PREFIX}sentinelcore-manager:${SENTINELCORE_VERSION}
+    command: ["serve"]
+    restart: unless-stopped
+    environment:
+      SC_PROJECT: ${COMPOSE_PROJECT_NAME}
+      UPDATER_TOKEN: ${UPDATER_TOKEN}
+      RELEASE_URL: ${RELEASE_URL:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+      - config:/config
+      - updater:/data
+
+volumes:
+  pgdata:
+  recordings:
+  snapshots:
+  # Made by the installer before the first start: this file, .env, and the updater's backups.
+  config:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_config
+  updater:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_updater

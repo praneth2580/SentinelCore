@@ -9,6 +9,7 @@ import { pool } from "../db.js";
 import { isLat, isLng, validateCalibration } from "../geo-validation.js";
 import { fetchPlayback, listRecordings, MediaMtxError } from "../mediamtx/client.js";
 import { syncCameras } from "../mediamtx/sync.js";
+import { removeEventSnapshotFiles } from "../event-snapshots.js";
 import { deleteSnapshot, getSnapshot } from "../snapshots.js";
 import { isUuid, parseDate } from "../validation.js";
 
@@ -160,9 +161,12 @@ camerasRouter.delete("/:id", requirePermission("cameras.manage"), async (req, re
     res.status(404).json({ error: "camera not found" });
     return;
   }
-  // Events cascade. Recordings stay on disk until MediaMTX's retention deletes them.
+  // Events cascade, and their pictures go with them. Recordings stay on disk until MediaMTX's retention deletes them.
+  const pictures = await pool.query<{ snapshot_path: string }>(
+    "SELECT snapshot_path FROM events WHERE camera_id = $1 AND snapshot_path IS NOT NULL", [camera.id]);
   await pool.query("DELETE FROM cameras WHERE id = $1", [camera.id]);
   deleteSnapshot(camera.id);
+  void removeEventSnapshotFiles(pictures.rows.map((r) => r.snapshot_path));
   void syncCameras();
   await audit(req.user, "camera.deleted", { type: "camera", id: camera.id, label: camera.name });
   res.status(204).end();

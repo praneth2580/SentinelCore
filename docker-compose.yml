@@ -58,6 +58,14 @@ services:
       MEDIAMTX_PLAYBACK_URL: http://mediamtx:9996
       RECORDING_RETENTION_DAYS: ${RECORDING_RETENTION_DAYS:-7}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      SNAPSHOT_DIR: /app/data/snapshots
+      SNAPSHOT_RETENTION_DAYS: ${SNAPSHOT_RETENTION_DAYS:-30}
+      RECORDINGS_DIR: /recordings
+    volumes:
+      # Pictures saved with events.
+      - snapshots:/app/data/snapshots
+      # Read-only, to show disk usage on the dashboard.
+      - recordings:/recordings:ro
     ports:
       # Browsers reach the API through the web app; this is for health checks only.
       - "127.0.0.1:4000:4000"
@@ -82,6 +90,8 @@ services:
   ai:
     build:
       context: services/ai
+      additional_contexts:
+        models: ./data/models
     restart: unless-stopped
     environment:
       BACKEND_URL: http://server:4000
@@ -102,3 +112,4 @@ services:
 volumes:
   pgdata:
   recordings:
+  snapshots:

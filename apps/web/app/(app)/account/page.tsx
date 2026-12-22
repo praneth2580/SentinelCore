@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { KeyIcon, ShieldIcon } from "@/components/icons";
+import { InstallCard } from "@/components/install";
 import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, SuccessText } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -31,7 +32,7 @@ function Profile() {
     <Card title="Profile">
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Full name"><Input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={100} /></Field>
-        <Field label="Email" hint="For alerts, once notifications are added">
+        <Field label="Email" hint="Where email alerts go, if you turn them on under Alerts">
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <Field label="Phone"><Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
@@ -121,6 +122,9 @@ export default function AccountPage() {
       <div className="grid gap-5 md:grid-cols-2">
         <Profile />
         <ChangePassword />
+      </div>
+      <div className="mt-5">
+        <InstallCard />
       </div>
     </main>
   );

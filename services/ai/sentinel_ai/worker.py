@@ -69,12 +69,12 @@ class CameraWorker(threading.Thread):
 
     def _analyse(self, frame, now: float) -> None:
         for detection in self._motion.detect(frame):
-            self._report(detection, now)
+            self._report(detection, now, frame)
 
         if self._person_detector is not None:
             people = self._person_detector.detect(frame)
             if people:
-                self._report(max(people, key=lambda d: d.confidence), now)
+                self._report(max(people, key=lambda d: d.confidence), now, frame, boxes=people)
             self._submit_to_map(people)
 
         if now - self._last_snapshot_at >= self._config.snapshot_interval:
@@ -111,25 +111,47 @@ class CameraWorker(threading.Thread):
         self._fusion.submit(self.camera.id, observations)
 
     def _upload_snapshot(self, frame) -> None:
-        height, width = frame.shape[:2]
-        if width > SNAPSHOT_MAX_WIDTH:
-            frame = cv2.resize(frame, (SNAPSHOT_MAX_WIDTH, int(height * SNAPSHOT_MAX_WIDTH / width)))
-        ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        if not ok:
+        jpeg = encode_snapshot(frame)
+        if jpeg is None:
             return
         try:
-            self._backend.post_snapshot(self.camera.id, jpeg.tobytes())
+            self._backend.post_snapshot(self.camera.id, jpeg)
         except Exception as exc:
             log.warning("snapshot upload failed for %s: %s", self.camera.name, exc)
 
-    def _report(self, detection: Detection, now: float) -> None:
+    def _report(self, detection: Detection, now: float, frame=None,
+                boxes: list[Detection] | None = None) -> None:
         last = self._last_event_at.get(detection.type, 0.0)
         if now - last < self._config.event_cooldown:
             return
         self._last_event_at[detection.type] = now
+        jpeg = encode_snapshot(frame, boxes) if frame is not None else None
         try:
             self._backend.post_event(self.camera.id, detection.type, detection.label,
-                                     detection.confidence, detection.metadata)
+                                     detection.confidence, detection.metadata, snapshot_jpeg=jpeg)
             log.info("%s: %s (%.2f)", self.camera.name, detection.label, detection.confidence)
         except Exception:
             log.exception("failed to report event for %s", self.camera.name)
+
+
+# Amber (BGR) to match the portal's highlight colour.
+BOX_COLOUR = (36, 165, 245)
+
+
+def encode_snapshot(frame, boxes: list[Detection] | None = None) -> bytes | None:
+    """A JPEG of the frame, at most SNAPSHOT_MAX_WIDTH wide, with detection boxes drawn on it."""
+    height, width = frame.shape[:2]
+    if width > SNAPSHOT_MAX_WIDTH:
+        frame = cv2.resize(frame, (SNAPSHOT_MAX_WIDTH, int(height * SNAPSHOT_MAX_WIDTH / width)))
+        height, width = frame.shape[:2]
+    if boxes:
+        frame = frame.copy()
+        thickness = max(2, width // 400)
+        for box in boxes:
+            if box.bbox is None:
+                continue
+            x1, y1, x2, y2 = box.bbox
+            cv2.rectangle(frame, (int(x1 * width), int(y1 * height)), (int(x2 * width), int(y2 * height)),
+                          BOX_COLOUR, thickness)
+    ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return jpeg.tobytes() if ok else None

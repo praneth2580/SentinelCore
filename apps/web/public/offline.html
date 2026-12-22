@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1923">
+<title>SentinelCore can't be reached</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #0f1923; }
+  body {
+    min-height: 100dvh;
+    display: flex; align-items: center; justify-content: center;
+    padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
+    color: #e3eaf0;
+    font: 15px/1.5 "Barlow", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { width: 100%; max-width: 26rem; }
+  .screen {
+    position: relative; aspect-ratio: 16 / 9; margin-bottom: 28px;
+    border: 1px solid #24364a; border-radius: 12px; overflow: hidden;
+    background: repeating-linear-gradient(0deg, #16222f 0 2px, #132030 2px 4px);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .screen .tag {
+    position: absolute; top: 12px; left: 14px;
+    font: 500 13px/1 "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif; letter-spacing: 0.02em; color: #8a9bad;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7d90; }
+  .screen svg { opacity: 0.9; }
+  h1 {
+    margin: 0; font: 600 28px/1.1 "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif; letter-spacing: -0.01em;
+  }
+  p { margin: 10px 0 0; color: #8a9bad; }
+  ul { margin: 14px 0 0; padding: 0 0 0 1.1em; color: #8a9bad; }
+  li + li { margin-top: 6px; }
+  li::marker { color: #f5a524; }
+  .actions { margin-top: 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  button {
+    appearance: none; border: 0; border-radius: 8px; cursor: pointer;
+    height: 44px; padding: 0 20px; background: #f5a524; color: #0f1923;
+    font: 600 15px/1 "Barlow", ui-sans-serif, system-ui, sans-serif;
+  }
+  button:hover { background: #ffb53d; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  button:focus-visible { outline: 2px solid #f5a524; outline-offset: 3px; }
+  .status { font-size: 13px; color: #6b7d90; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: no-preference) {
+    .checking .dot { animation: blink 1.2s ease-in-out infinite; }
+    @keyframes blink { 50% { opacity: 0.3; } }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="screen" aria-hidden="true">
+    <span class="tag"><span class="dot"></span>No signal</span>
+    <svg width="64" height="64" viewBox="0 0 32 32" fill="none">
+      <path d="M16 2.5 4.5 7v8.2c0 7 4.8 12.6 11.5 14.3 6.7-1.7 11.5-7.3 11.5-14.3V7L16 2.5Z" fill="#1c2a39" stroke="#34465a" stroke-width="1.2" stroke-linejoin="round"/>
+      <circle cx="16" cy="15" r="6" stroke="#6b7d90" stroke-width="1.6"/>
+      <circle cx="16" cy="15" r="2.4" fill="#6b7d90"/>
+    </svg>
+  </div>
+
+  <section id="device-offline" hidden>
+    <h1>This device is offline</h1>
+    <p>Connect to Wi-Fi or mobile data. SentinelCore opens again by itself once you're back online.</p>
+  </section>
+
+  <section id="server-down">
+    <h1>SentinelCore isn't answering</h1>
+    <p>This device is online, but your SentinelCore server didn't respond. Check that:</p>
+    <ul>
+      <li>the computer running SentinelCore is switched on and connected to the internet</li>
+      <li>Tailscale is connected on this device, if you're away from home</li>
+    </ul>
+  </section>
+
+  <div class="actions">
+    <button id="retry" type="button">Try again</button>
+    <span class="status" id="status" role="status">Trying again every 15 seconds.</span>
+  </div>
+</main>
+<script>
+  (function () {
+    var deviceOffline = document.getElementById("device-offline");
+    var serverDown = document.getElementById("server-down");
+    var retry = document.getElementById("retry");
+    var status = document.getElementById("status");
+    var checking = false;
+
+    function show() {
+      var offline = navigator.onLine === false;
+      deviceOffline.hidden = !offline;
+      serverDown.hidden = offline;
+      status.textContent = offline ? "Waiting for a connection." : "Trying again every 15 seconds.";
+    }
+
+    // Asks the server directly (the service worker lets this through) and reopens the page once it answers.
+    function check() {
+      if (checking || navigator.onLine === false) return;
+      checking = true;
+      retry.disabled = true;
+      document.body.classList.add("checking");
+      status.textContent = "Checking\u2026";
+      fetch(location.href, { method: "HEAD", cache: "no-store" })
+        .then(function (response) {
+          if (response.status < 502 || response.status > 504) { location.reload(); return; }
+          throw new Error("down");
+        })
+        .catch(function () {
+          checking = false;
+          retry.disabled = false;
+          document.body.classList.remove("checking");
+          show();
+        });
+    }
+
+    retry.addEventListener("click", check);
+    window.addEventListener("online", function () { show(); check(); });
+    window.addEventListener("offline", show);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
+    setInterval(function () { if (!document.hidden) check(); }, 15000);
+    show();
+  })();
+</script>
+</body>
+</html>

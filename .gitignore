@@ -21,6 +21,7 @@ venv/
 
 # Local data: recordings, snapshots, models
 data/*
+apps/server/data/
 !data/models/
 data/models/*
 !data/models/.gitkeep
@@ -30,3 +31,6 @@ data/models/*
 .idea/
 .vscode/
 *.log
+
+# Release builds (scbundle)
+release/

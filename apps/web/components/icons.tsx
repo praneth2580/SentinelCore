@@ -100,3 +100,45 @@ export const TrashIcon = (p: IconProps) => (
 export const EditIcon = (p: IconProps) => (
   <Icon {...p}><path d="M4.5 19.5 5.3 16 15.8 5.5a1.8 1.8 0 0 1 2.7 2.7L8 18.7l-3.5.8Z" /></Icon>
 );
+export const BellIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M6 10a6 6 0 0 1 12 0c0 4.5 1.8 6 1.8 6H4.2S6 14.5 6 10Z" /><path d="M10 19.5a2.2 2.2 0 0 0 4 0" /></Icon>
+);
+export const PhoneIcon = (p: IconProps) => (
+  <Icon {...p}><rect x="6.5" y="2.5" width="11" height="19" rx="2.2" /><path d="M10.5 18.5h3" /></Icon>
+);
+export const SendIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M21 3.5 3.5 10.6l6.6 2.8L21 3.5Z" /><path d="m10.1 13.4 2.8 6.6L21 3.5" /></Icon>
+);
+export const MailIcon = (p: IconProps) => (
+  <Icon {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 6.5 8.5 6.5 8.5-6.5" /></Icon>
+);
+export const RadioIcon = (p: IconProps) => (
+  <Icon {...p}><circle cx="12" cy="12" r="2" /><path d="M8.2 15.8a5.4 5.4 0 0 1 0-7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.4 18.6a9.3 9.3 0 0 1 0-13.2M18.6 5.4a9.3 9.3 0 0 1 0 13.2" /></Icon>
+);
+export const MoonIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z" /></Icon>
+);
+export const CopyIcon = (p: IconProps) => (
+  <Icon {...p}><rect x="8.5" y="8.5" width="12" height="12" rx="2" /><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></Icon>
+);
+export const OverviewIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M3.5 15.5a8.5 8.5 0 1 1 17 0" /><path d="m12 15.5 4-5" /><circle cx="12" cy="15.5" r="1.2" fill="currentColor" /><path d="M3.5 19.5h17" /></Icon>
+);
+export const ArrowUpIcon = (p: IconProps) => <Icon {...p}><path d="M12 19V5M6 11l6-6 6 6" /></Icon>;
+export const ArrowDownIcon = (p: IconProps) => <Icon {...p}><path d="M12 5v14M6 13l6 6 6-6" /></Icon>;
+export const DiskIcon = (p: IconProps) => (
+  <Icon {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 14h18" /><circle cx="17" cy="16.5" r=".9" fill="currentColor" /></Icon>
+);
+export const ChipIcon = (p: IconProps) => (
+  <Icon {...p}><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9.5 9.5h5v5h-5zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" /></Icon>
+);
+/** Safari's Share button, so the install steps match what's on screen. */
+export const ShareIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M12 3v12M8 7l4-4 4 4" /><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2" /></Icon>
+);
+export const InstallIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" /><path d="M5 19h14" /></Icon>
+);
+export const OfflineIcon = (p: IconProps) => (
+  <Icon {...p}><path d="M3 3l18 18" /><path d="M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4.2-2.5M12.9 9.1A10 10 0 0 1 19 12.9M2 9.3a15 15 0 0 1 4.3-2.8M10.6 5.1A15 15 0 0 1 22 9.3" /><path d="M12 20h.01" /></Icon>
+);

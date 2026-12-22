@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { SnapshotThumb } from "./event-snapshot";
 import { eventDisplay, formatDay, formatTime } from "@/lib/event-display";
 import { useSocketConnected, useSocketEvent } from "@/lib/socket";
 import type { SentinelEvent } from "@/lib/types";
@@ -65,10 +66,11 @@ export function EventFeed() {
                 <div className={`flex items-start gap-3 rounded-lg px-2 py-2 transition-colors duration-700 ${fresh.has(event.id) ? "bg-sodium-wash" : ""}`}>
                   <time className="tabular w-11 shrink-0 pt-px text-sm text-haze">{formatTime(event.occurred_at)}</time>
                   <span className={`mt-0.5 shrink-0 ${color}`}><Icon size={16} /></span>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-phosphor">{title}</div>
                     {event.camera_name && <div className="truncate text-xs text-haze">{event.camera_name}</div>}
                   </div>
+                  <SnapshotThumb event={event} />
                 </div>
               </li>
             );

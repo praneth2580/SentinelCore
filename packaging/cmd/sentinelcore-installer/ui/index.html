@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SentinelCore Setup</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <img src="icon.svg" alt="" width="36" height="36">
+  <div>
+    <div class="product">SentinelCore Setup</div>
+    <div class="muted small" id="version"></div>
+  </div>
+</header>
+
+<main id="app" aria-live="polite">
+  <p class="muted">Loading…</p>
+</main>
+
+<template id="tpl-checks">
+  <h1>Set up SentinelCore on this computer</h1>
+  <p class="lead">Setup checks this computer, asks for an Administrator account, then starts SentinelCore. It takes a few minutes.</p>
+  <ul class="checks" id="checks"></ul>
+  <div class="actions">
+    <button class="primary" id="next" disabled>Continue</button>
+    <button class="ghost" id="recheck">Check again</button>
+  </div>
+</template>
+
+<template id="tpl-settings">
+  <h1>Your Administrator account</h1>
+  <p class="lead">You'll sign in to SentinelCore with this. You can add other people later, each with their own rights.</p>
+  <form id="settings" novalidate>
+    <label class="field"><span>Username</span>
+      <input name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" spellcheck="false" autocapitalize="none">
+    </label>
+    <label class="field"><span>Password</span>
+      <input name="password" type="password" autocomplete="new-password" required minlength="10">
+      <small class="muted">At least 10 characters.</small>
+    </label>
+    <label class="field"><span>Password again</span>
+      <input name="password2" type="password" autocomplete="new-password" required>
+    </label>
+
+    <fieldset class="source" id="source-box">
+      <legend>Install from</legend>
+      <div id="sources"></div>
+    </fieldset>
+
+    <details>
+      <summary>Ports and other settings</summary>
+      <div class="grid">
+        <label class="field"><span>Portal port</span><input name="web" type="number" min="1" max="65535" required></label>
+        <label class="field"><span>Camera streams (RTSP)</span><input name="rtsp" type="number" min="1" max="65535" required></label>
+        <label class="field"><span>Live video (WebRTC, UDP)</span><input name="webrtc" type="number" min="1" max="65535" required></label>
+        <label class="field"><span>Time zone</span><input name="tz" spellcheck="false"></label>
+      </div>
+    </details>
+
+    <p class="error" id="error" role="alert"></p>
+    <div class="actions">
+      <button class="primary" type="submit">Install SentinelCore</button>
+      <button class="ghost" type="button" id="back">Back</button>
+    </div>
+  </form>
+</template>
+
+<template id="tpl-existing">
+  <h1 id="ex-title"></h1>
+  <p class="lead" id="ex-lead"></p>
+  <div class="actions" id="ex-actions"></div>
+  <section class="card" id="ex-update" hidden>
+    <h2>Update</h2>
+    <p class="muted">SentinelCore backs up its database first, and goes back to the current version by itself if the new one doesn't start. You can also update from the portal: System, then Updates.</p>
+    <div id="ex-sources"></div>
+    <button class="primary" id="ex-update-go">Update</button>
+  </section>
+  <section class="card">
+    <h2>Remove SentinelCore</h2>
+    <label class="check"><input type="checkbox" id="remove-data"> Also delete its recordings, pictures, users and settings</label>
+    <p class="muted small" id="remove-hint">Without this, everything stays on this computer and running setup again brings SentinelCore back as it was.</p>
+    <button class="danger" id="uninstall">Remove SentinelCore</button>
+  </section>
+</template>
+
+<template id="tpl-progress">
+  <h1 id="p-title"></h1>
+  <p class="lead" id="p-message"></p>
+  <div class="bar" id="p-bar" hidden><div></div></div>
+  <ol class="steps" id="p-steps"></ol>
+  <details class="log" id="p-logbox">
+    <summary>Details</summary>
+    <pre id="p-log"></pre>
+  </details>
+  <p class="error" id="p-error" role="alert"></p>
+  <div class="actions" id="p-actions"></div>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>

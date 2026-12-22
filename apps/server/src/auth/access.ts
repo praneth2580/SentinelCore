@@ -88,3 +88,10 @@ export async function otherActiveAdministrators(excludeUserId: string): Promise<
   );
   return Number(rows[0].count);
 }
+
+/** The active accounts among these ids. */
+export async function loadActiveUsers(userIds: string[]): Promise<AuthUser[]> {
+  if (userIds.length === 0) return [];
+  const { rows } = await pool.query(`${ACTIVE_USER_SQL} WHERE u.id = ANY($1::uuid[]) AND ${ACTIVE_CONDITION}`, [userIds]);
+  return rows.map((row) => toAuthUser(row)!);
+}

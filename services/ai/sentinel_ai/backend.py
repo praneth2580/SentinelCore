@@ -1,5 +1,6 @@
 """Client for the backend's internal API."""
 
+import base64
 import threading
 from dataclasses import dataclass
 from typing import Any
@@ -60,14 +61,19 @@ class BackendClient:
         return (float(origin["lat"]), float(origin["lng"])) if origin else None
 
     def post_event(self, camera_id: str, type_: str, label: str | None = None,
-                   confidence: float | None = None, metadata: dict[str, Any] | None = None) -> None:
-        response = self._client.post("/internal/events", json={
+                   confidence: float | None = None, metadata: dict[str, Any] | None = None,
+                   snapshot_jpeg: bytes | None = None) -> None:
+        body: dict[str, Any] = {
             "camera_id": camera_id,
             "type": type_,
             "label": label,
             "confidence": confidence,
             "metadata": metadata or {},
-        })
+        }
+        if snapshot_jpeg:
+            # Sent with the event so alerts can include the picture straight away.
+            body["snapshot_jpeg_base64"] = base64.b64encode(snapshot_jpeg).decode("ascii")
+        response = self._client.post("/internal/events", json=body)
         response.raise_for_status()
 
     def post_snapshot(self, camera_id: str, jpeg: bytes) -> None:

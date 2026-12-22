@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, RecordingsIcon } from "@/components/icons";
+import { SnapshotThumb } from "@/components/event-snapshot";
 import { Timeline } from "@/components/timeline";
 import { EmptyState, ErrorText, IconButton, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -12,8 +13,7 @@ import type { Camera, RecordingSpan, SentinelEvent } from "@/lib/types";
 // Each request streams this many seconds; playback continues into the next chunk automatically.
 const CHUNK_SECONDS = 600;
 
-function todayString(): string {
-  const now = new Date();
+function dayString(now = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
@@ -48,7 +48,9 @@ function Recordings() {
   const showEvents = can(user, "events.view");
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [cameraId, setCameraId] = useState("");
-  const [date, setDate] = useState(todayString);
+  const [date, setDate] = useState(() => dayString());
+  // Alerts link to /recordings?camera=…&at=…; play from just before that moment once it's loaded.
+  const [pendingSeek, setPendingSeek] = useState<Date | null>(null);
   const [spans, setSpans] = useState<RecordingSpan[]>([]);
   const [events, setEvents] = useState<SentinelEvent[]>([]);
   const [playFrom, setPlayFrom] = useState<Date | null>(null);
@@ -59,10 +61,18 @@ function Recordings() {
   const [dayStart, dayEnd] = useMemo(() => dayRange(date), [date]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const linkedCamera = params.get("camera");
+    const at = params.get("at") ? new Date(params.get("at")!) : null;
+    if (at && !Number.isNaN(at.getTime())) {
+      setDate(dayString(at));
+      setPendingSeek(at);
+    }
     api<Camera[]>("/cameras")
       .then((list) => {
         setCameras(list);
-        setCameraId((current) => current || list.find((c) => c.record)?.id || list[0]?.id || "");
+        const linked = list.find((c) => c.id === linkedCamera)?.id;
+        setCameraId((current) => linked || current || list.find((c) => c.record)?.id || list[0]?.id || "");
       })
       .catch((err: Error) => setError(err.message));
   }, []);
@@ -100,19 +110,25 @@ function Recordings() {
     setPlayFrom(start);
   }, [spans]);
 
+  useEffect(() => {
+    if (!pendingSeek || spans.length === 0 || dayString(pendingSeek) !== date) return;
+    setPendingSeek(null);
+    seek(new Date(pendingSeek.getTime() - 10_000));
+  }, [pendingSeek, spans, date, seek]);
+
   const playhead = playFrom ? new Date(playFrom.getTime() + offset * 1000) : null;
   const camera = cameras.find((c) => c.id === cameraId);
   const src = playFrom && cameraId
     ? `/api/cameras/${cameraId}/playback?start=${encodeURIComponent(playFrom.toISOString())}&duration=${CHUNK_SECONDS}`
     : undefined;
-  const isToday = date === todayString();
+  const isToday = date === dayString();
   const recordedSeconds = spans.reduce((sum, span) => sum + span.duration, 0);
   const sortedEvents = [...events].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
 
   function shiftDay(days: number) {
     const next = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate() + days);
     const value = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
-    if (value <= todayString()) setDate(value);
+    if (value <= dayString()) setDate(value);
   }
 
   if (cameras.length === 0 && !error) {
@@ -142,7 +158,7 @@ function Recordings() {
             </Select>
             <div className="flex items-center gap-0.5 rounded-lg border border-bezel bg-console p-0.5">
               <IconButton label="Previous day" onClick={() => shiftDay(-1)}><ChevronLeftIcon size={18} /></IconButton>
-              <input type="date" value={date} max={todayString()} aria-label="Day"
+              <input type="date" value={date} max={dayString()} aria-label="Day"
                      onChange={(e) => e.target.value && setDate(e.target.value)}
                      className="tabular h-8 rounded-md bg-transparent px-2 text-sm text-phosphor outline-none focus:bg-night" />
               <IconButton label="Next day" disabled={isToday} onClick={() => shiftDay(1)} className="disabled:opacity-30">
@@ -208,13 +224,14 @@ function Recordings() {
                 {sortedEvents.map((event) => {
                   const { title, icon: Icon, color } = eventDisplay(event);
                   return (
-                    <li key={event.id}>
+                    <li key={event.id} className="flex items-center gap-2 rounded-lg pr-2 hover:bg-console-raised">
                       <button onClick={() => seek(new Date(new Date(event.occurred_at).getTime() - 10_000))}
-                              className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-console-raised">
+                              className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-left">
                         <time className="tabular w-16 shrink-0 text-sm text-haze">{formatTime(event.occurred_at, true)}</time>
                         <span className={color}><Icon size={16} /></span>
                         <span className="truncate text-sm">{title}</span>
                       </button>
+                      <SnapshotThumb event={event} className="h-9 w-16" />
                     </li>
                   );
                 })}

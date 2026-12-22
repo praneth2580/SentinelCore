@@ -10,19 +10,29 @@ import { startCameraSync } from "./mediamtx/sync.js";
 import { migrate } from "./migrate.js";
 import { initRealtime, refreshConnectedUsers } from "./realtime.js";
 import { deleteOldAuditEntries } from "./audit.js";
+import { deleteOldEventSnapshots } from "./event-snapshots.js";
+import { deleteOldNotificationLog } from "./notifications/dispatch.js";
+import { ensureVapidKeys } from "./notifications/settings.js";
+import { restartTelegramListener, stopTelegramListener } from "./notifications/telegram-link.js";
+import { alertsRouter } from "./routes/alerts.js";
+import { notificationSettingsRouter } from "./routes/notification-settings.js";
 import { auditRouter } from "./routes/audit.js";
 import { authRouter } from "./routes/auth.js";
+import { dashboardRouter } from "./routes/dashboard.js";
 import { camerasRouter } from "./routes/cameras.js";
-import { eventsRouter } from "./routes/events.js";
+import { eventSnapshotByToken, eventsRouter } from "./routes/events.js";
 import { healthRouter } from "./routes/health.js";
 import { internalRouter } from "./routes/internal.js";
 import { mapRouter } from "./routes/map.js";
 import { mediamtxAuthRouter } from "./routes/mediamtx-auth.js";
+import { systemRouter, uploadUpdateChunk } from "./routes/system.js";
 import { userTypesRouter } from "./routes/user-types.js";
 import { usersRouter } from "./routes/users.js";
 
 const app = express();
 app.disable("x-powered-by");
+// The AI engine sends a picture with each event.
+app.use("/internal", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "1mb" }));
 
 // Not exposed to browsers: health checks, MediaMTX's auth hook, the AI engine.
@@ -32,18 +42,26 @@ app.use("/internal", internalRouter);
 
 // Browser API, reached through the web app at the same origin.
 const api = express.Router();
+// Pieces of offline update files aren't JSON; this route checks its own header instead (see system.ts).
+api.put("/system/update/upload/:id", requireAuth, requireAdministrator, uploadUpdateChunk);
 api.use(requireJsonForWrites);
 api.use("/auth", authRouter);
+// Pictures linked from phone notifications carry their own signed token.
+api.get("/events/:id/snapshot", eventSnapshotByToken);
 api.use(requireAuth);
 api.get("/permissions", (_req, res) => {
   res.json(PERMISSIONS);
 });
+api.use("/dashboard", dashboardRouter);
 api.use("/cameras", camerasRouter);
 api.use("/events", requirePermission("events.view"), eventsRouter);
 api.use("/map", mapRouter);
 api.use("/users", requireAdministrator, usersRouter);
 api.use("/user-types", requireAdministrator, userTypesRouter);
 api.use("/audit", requirePermission("audit.view"), auditRouter);
+api.use("/alerts", alertsRouter);
+api.use("/notification-settings", requireAdministrator, notificationSettingsRouter);
+api.use("/system", requireAdministrator, systemRouter);
 api.use((_req, res) => {
   res.status(404).json({ error: "not found" });
 });
@@ -59,6 +77,8 @@ initRealtime(httpServer);
 
 await migrate();
 await bootstrapAdmin();
+await ensureVapidKeys();
+void restartTelegramListener().catch(console.error);
 
 httpServer.listen(config.port, () => {
   console.log(`SentinelCore server listening on :${config.port}`);
@@ -67,9 +87,16 @@ startCameraSync();
 setInterval(() => void deleteExpiredSessions().catch(console.error), 60 * 60 * 1000).unref();
 // Picks up accounts that expired while connected.
 setInterval(() => void refreshConnectedUsers().catch(console.error), 60 * 1000).unref();
-setInterval(() => void deleteOldAuditEntries(config.auditRetentionDays).catch(console.error), 24 * 60 * 60 * 1000).unref();
+function dailyCleanup(): void {
+  void deleteOldAuditEntries(config.auditRetentionDays).catch(console.error);
+  void deleteOldEventSnapshots(config.snapshotRetentionDays).catch(console.error);
+  void deleteOldNotificationLog().catch(console.error);
+}
+dailyCleanup();
+setInterval(dailyCleanup, 24 * 60 * 60 * 1000).unref();
 
 async function shutdown(): Promise<void> {
+  stopTelegramListener();
   httpServer.close();
   await pool.end();
   process.exit(0);
