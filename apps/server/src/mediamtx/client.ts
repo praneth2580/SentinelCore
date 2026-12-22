@@ -86,6 +86,13 @@ export async function listRecordings(streamPath: string, start: Date, end: Date)
   const query = new URLSearchParams({ path: streamPath, start: start.toISOString(), end: end.toISOString() });
   const response = await request(config.mediamtxPlaybackUrl, `/list?${query}`);
   if (response.status === 404) return []; // No recordings for this path.
+  if (response.status === 400) {
+    // Before a camera's first recording, MediaMTX answers 400 "lstat /recordings/<path>: no such file or directory";
+    // for a camera that is turned off (its path removed), "path '<path>' is not configured".
+    const body = await response.text();
+    if (/no such file or directory|is not configured/i.test(body)) return [];
+    throw new MediaMtxError(`playback list failed: 400 ${body.slice(0, 200)}`, 400);
+  }
   if (!response.ok) throw new MediaMtxError(`playback list failed: ${response.status}`, response.status);
   const items = (await response.json()) as { start: string; duration: number | string }[];
   return items

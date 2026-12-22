@@ -18,7 +18,8 @@ rtspAddress: :8554
 webrtc: yes
 webrtcAddress: :8889
 webrtcLocalUDPAddress: :8189
-# For LAN viewing from Docker, add the server's LAN IP here, e.g. [192.168.1.50]
+# Addresses browsers can reach this machine on (LAN, Tailscale). Set by MEDIA_HOSTS in .env
+# (MTX_WEBRTCADDITIONALHOSTS in docker-compose.yml); scripts/remote-access.sh fills it in.
 webrtcAdditionalHosts: []
 
 # Not used by SentinelCore.

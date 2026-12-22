@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 
 // The backend, as reached from the web server (not the browser). Fixed at build time.
 const apiUrl = (process.env.API_INTERNAL_URL ?? "http://localhost:4000").replace(/\/$/, "");
+// MediaMTX's WebRTC server (live player + WHEP), as reached from the web server. Fixed at build time.
+const mediamtxUrl = (process.env.MEDIAMTX_INTERNAL_URL ?? "http://localhost:8889").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -10,10 +12,18 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   // No ESLint config yet; remove once linting is set up.
   eslint: { ignoreDuringBuilds: true },
-  // Browsers call /api on this origin; the web server forwards it to the backend.
-  // Same-origin keeps the session cookie first-party and makes LAN access work without CORS.
+  // MediaMTX's player lives at /media/<camera>/ and loads "whep" relative to that, so the
+  // trailing slash must survive instead of being redirected away.
+  skipTrailingSlashRedirect: true,
+  // Browsers call /api and /media on this origin; the web server forwards them. One origin means
+  // the session cookie stays first-party, there's no CORS, and remote access (e.g. tailscale serve
+  // over HTTPS) needs only this one port.
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
+    return [
+      { source: "/api/:path*", destination: `${apiUrl}/api/:path*` },
+      { source: "/media/:path*/", destination: `${mediamtxUrl}/:path*/` },
+      { source: "/media/:path*", destination: `${mediamtxUrl}/:path*` },
+    ];
   },
 };
 

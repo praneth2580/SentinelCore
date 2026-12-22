@@ -27,6 +27,9 @@ services:
       # Where MediaMTX asks whether a request is allowed. For local development with the
       # backend running on the host, set MEDIAMTX_AUTH_URL=http://host.docker.internal:4000/mediamtx/auth
       MTX_AUTHHTTPADDRESS: ${MEDIAMTX_AUTH_URL:-http://server:4000/mediamtx/auth}
+      # Addresses of this machine that viewers can reach (LAN, Tailscale, ...), comma-separated.
+      # Live video is sent to browsers from these. scripts/remote-access.sh fills this in.
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIA_HOSTS:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -34,7 +37,7 @@ services:
       - recordings:/recordings
     ports:
       - "8554:8554"                 # RTSP (authenticated)
-      - "8889:8889"                 # WebRTC signalling + player (media token required)
+      - "127.0.0.1:8889:8889"       # Live player + signalling: browsers use the web app's /media
       - "8189:8189/udp"             # WebRTC media
       - "127.0.0.1:9997:9997"       # Control API: backend only
       - "127.0.0.1:9996:9996"       # Playback server: backend only
@@ -68,6 +71,7 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         API_INTERNAL_URL: http://server:4000
+        MEDIAMTX_INTERNAL_URL: http://mediamtx:8889
         NEXT_PUBLIC_MEDIAMTX_WEBRTC_URL: ${NEXT_PUBLIC_MEDIAMTX_WEBRTC_URL:-}
     restart: unless-stopped
     ports:

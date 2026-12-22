@@ -315,12 +315,48 @@ The **Map** page shows people moving across a real-world map in real time, as an
 
 | Port | Service | Exposed to |
 | --- | --- | --- |
-| 3000 | Web app and API proxy | Network |
+| 3000 (`WEB_PORT`) | Web app, with the API at `/api` and the live player at `/media` | Network |
 | 8554 | MediaMTX RTSP (login required) | Network |
-| 8889, 8189/udp | MediaMTX WebRTC (media token required) | Network |
+| 8189/udp | Live video (WebRTC media) | Network |
+| 8889 | MediaMTX WebRTC player and signalling (the web app proxies it) | This machine only |
 | 4000 | Backend | This machine only |
 | 9996, 9997 | MediaMTX playback and control API | This machine only |
 | 5432 | PostgreSQL | This machine only |
+
+### Access from anywhere (Tailscale)
+
+Reach the portal from your phone or laptop anywhere, without a static IP and without opening router ports. [Tailscale](https://tailscale.com) connects your devices into a private network; nothing is exposed to the public internet.
+
+1. On the SentinelCore PC:
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up                      # sign in
+   sudo tailscale set --operator=$USER    # lets the script below configure Tailscale
+   ```
+
+2. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on **MagicDNS** and **HTTPS certificates**.
+3. From this repository, with SentinelCore running:
+
+   ```bash
+   ./scripts/remote-access.sh
+   ```
+
+   The script:
+
+   - tells MediaMTX this PC's addresses (`MEDIA_HOSTS` in `.env`), so live video reaches remote devices;
+   - serves the portal at `https://<pc-name>.<tailnet>.ts.net`;
+   - prints that address.
+
+4. Install the Tailscale app on each phone or laptop and sign in with the same account. To let someone else in, share the PC with them from the admin console.
+
+How it fits together:
+
+- The web app forwards `/api` to the backend and `/media` to MediaMTX, so a browser only ever talks to one address.
+- Live video then flows directly over Tailscale (UDP 8189).
+- Docker restarts SentinelCore after a reboot, and Tailscale starts on its own.
+- Run the script again if the PC's LAN address changes.
+- From the HTTPS address you can install SentinelCore as an app on your phone.
 
 ---
 
