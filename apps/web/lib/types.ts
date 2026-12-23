@@ -207,6 +207,11 @@ export type Dashboard = {
   };
 };
 
+// ---- who each camera sees right now (boxes over live video) ----
+
+export type LiveBox = { id: string; box: [number, number, number, number]; vx: number; vy: number };
+export type CameraView = { camera_id: string; people: number; tracked: boolean; aspect: number; boxes: LiveBox[] };
+
 // ---- finding cameras on the network ----
 
 export type FoundCamera = {

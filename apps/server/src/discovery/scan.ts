@@ -109,6 +109,20 @@ function brandFrom(text: string): string | null {
   return null;
 }
 
+// Phone apps that turn a phone into a camera. Over ONVIF they report their developer as the
+// manufacturer (IP Webcam says "Pavel Khlebovich"), which means nothing to whoever adds it.
+const PHONE_APPS: [RegExp, string][] = [[/ip ?webcam/i, "IP Webcam"], [/droidcam/i, "DroidCam"]];
+
+/** The name suggested for a camera found on the network; people can change it before adding. */
+export function suggestedName(found: { manufacturer?: string | null; model?: string | null; server?: string | null; title?: string | null }): string {
+  const all = [found.manufacturer, found.model, found.server, found.title].filter(Boolean).join(" ");
+  for (const [re, app] of PHONE_APPS) if (re.test(all)) return `Phone camera (${app})`;
+  const device = [found.manufacturer, found.model].filter(Boolean).join(" ");
+  if (device) return device;
+  const brand = brandFrom(found.server ?? "");
+  return brand ? `${brand} camera` : "Camera";
+}
+
 /** Works out whether a host with open ports is a camera, and which kind. */
 async function identify(host: string, open: number[]): Promise<FoundCamera | null> {
   const rtspPorts: number[] = [];
@@ -129,10 +143,12 @@ async function identify(host: string, open: number[]): Promise<FoundCamera | nul
   let onvif: { port: number; manufacturer: string | null; model: string | null } | null = null;
   let httpPort: number | null = null;
   let ipWebcam = false;
+  let title: string | null = null;
   for (const port of open.filter((p) => HTTP_PORTS.includes(p))) {
     const info = await httpInfo(host, port);
     if (info) {
       httpPort ??= port;
+      title ??= info.title || null;
       if (/ip ?webcam/i.test(`${info.title} ${info.server}`)) {
         ipWebcam = true;
         httpPort = port;
@@ -146,14 +162,14 @@ async function identify(host: string, open: number[]): Promise<FoundCamera | nul
   }
 
   if (ipWebcam && httpPort) {
-    return { host, name: "Android phone (IP Webcam)", kind: "ipwebcam", onvif_port: null, rtsp_ports: [httpPort], http_port: httpPort, server };
+    return { host, name: suggestedName({ title: "IP Webcam" }), kind: "ipwebcam", onvif_port: null, rtsp_ports: [httpPort], http_port: httpPort, server };
   }
   if (onvif) {
-    const name = [onvif.manufacturer, onvif.model].filter(Boolean).join(" ") || brandFrom(server ?? "") || "ONVIF camera";
-    return { host, name, kind: "onvif", onvif_port: onvif.port, rtsp_ports: rtspPorts, http_port: httpPort, server };
+    const name = suggestedName({ manufacturer: onvif.manufacturer, model: onvif.model, server, title });
+    return { host, name: name === "Camera" ? "ONVIF camera" : name, kind: "onvif", onvif_port: onvif.port, rtsp_ports: rtspPorts, http_port: httpPort, server };
   }
   if (rtspPorts.length) {
-    return { host, name: brandFrom(server ?? "") ? `${brandFrom(server ?? "")} camera` : "Camera", kind: "rtsp", onvif_port: null, rtsp_ports: rtspPorts, http_port: httpPort, server };
+    return { host, name: suggestedName({ server, title }), kind: "rtsp", onvif_port: null, rtsp_ports: rtspPorts, http_port: httpPort, server };
   }
   return null;
 }

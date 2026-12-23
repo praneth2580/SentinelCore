@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { parseAiStatus, setAiStatus } from "../ai-status.js";
 import { config } from "../config.js";
+import { liveViewFor, parseLiveReport } from "../live-people.js";
 import { pool } from "../db.js";
 import { decodeSnapshot } from "../event-snapshots.js";
 import { recordEvent } from "../events.js";
@@ -84,6 +85,17 @@ internalRouter.post("/tracks", (req, res) => {
   broadcastEach("tracks:update", (user) => (can(user, "map.view")
     ? { at, tracks: clean.filter((t) => t.camera_ids.some((c) => canSeeCamera(user, c))) }
     : null));
+  res.status(204).end();
+});
+
+/** Who each camera sees right now, relayed to live viewers for boxes over the video. Not stored. */
+internalRouter.post("/live", (req, res) => {
+  const cameras = parseLiveReport(req.body);
+  if (!cameras) {
+    res.status(400).json({ error: "send {cameras: [{camera_id, people, tracked, aspect, boxes}]}" });
+    return;
+  }
+  broadcastEach("live:people", (user) => liveViewFor(user, cameras));
   res.status(204).end();
 });
 

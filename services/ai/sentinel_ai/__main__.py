@@ -9,6 +9,7 @@ from .config import Config
 from .detectors import load_person_detector
 from .fusion import Fusion
 from .geo import LocalFrame
+from .live_boxes import LiveBoxes
 from .worker import CameraWorker
 
 log = logging.getLogger("sentinel_ai")
@@ -34,6 +35,8 @@ def main() -> None:
                       model_loaded=person_detector is not None, benchmark_seconds=seconds)
     fusion = Fusion(backend)
     fusion.start()
+    live = LiveBoxes(backend)
+    live.start()
     workers: dict[str, CameraWorker] = {}
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -58,7 +61,7 @@ def main() -> None:
                 del workers[camera_id]
         for camera_id, camera in cameras.items():
             if camera_id not in workers:
-                workers[camera_id] = CameraWorker(camera, config, backend, person_detector, fusion, planner)
+                workers[camera_id] = CameraWorker(camera, config, backend, person_detector, fusion, planner, live)
                 workers[camera_id].start()
 
         map_ready = origin is not None and any(c.image_points and c.map_points for c in cameras.values())
@@ -83,6 +86,7 @@ def main() -> None:
     for worker in workers.values():
         worker.stop()
     fusion.stop()
+    live.stop()
     log.info("AI engine stopped")
 
 

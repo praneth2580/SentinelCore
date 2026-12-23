@@ -13,6 +13,7 @@ from .capacity import Planner
 from .config import Config
 from .detectors import Detection, MotionDetector, PersonDetector
 from .fusion import Fusion
+from .live_boxes import CameraView, LiveBoxes, track_boxes
 from .geo import GroundProjector, LocalFrame
 from .tracking import Observation
 
@@ -29,7 +30,8 @@ NEW_PERSON_MIN_GAP = 10.0
 
 class CameraWorker(threading.Thread):
     def __init__(self, camera: Camera, config: Config, backend: BackendClient,
-                 person_detector: PersonDetector | None, fusion: Fusion, planner: Planner) -> None:
+                 person_detector: PersonDetector | None, fusion: Fusion, planner: Planner,
+                 live: LiveBoxes | None = None) -> None:
         super().__init__(name=f"camera-{camera.stream_path}", daemon=True)
         self.camera = camera
         self._config = config
@@ -37,6 +39,7 @@ class CameraWorker(threading.Thread):
         self._person_detector = person_detector
         self._fusion = fusion
         self._planner = planner
+        self._live = live
         self._motion = MotionDetector()
         self._tracker = CameraTracker()
         self._pending_ids: set[str] = set()  # people who appeared and haven't been reported yet
@@ -62,6 +65,8 @@ class CameraWorker(threading.Thread):
                 self._process(capture)
             finally:
                 capture.release()
+                if self._live:
+                    self._live.clear(self.camera.id)
 
     def _process(self, capture: cv2.VideoCapture) -> None:
         next_sample = 0.0
@@ -88,16 +93,22 @@ class CameraWorker(threading.Thread):
 
         if self._person_detector is not None:
             people = self._person_detector.detect(frame)
+            aspect = frame.shape[1] / frame.shape[0]
             if self._planner.is_on("tracking"):
                 update = self._tracker.update(people, now, self._planner.interval)
                 self._report_new_people(update, now, frame, people)
                 self._submit_to_map(people)
+                if self._live:
+                    boxes = track_boxes(update.confirmed, now)
+                    self._live.submit(CameraView(self.camera.id, len(boxes), True, aspect, boxes))
             else:
                 # Too slow to follow people here: an event whenever someone is seen, at most
-                # once per cooldown.
+                # once per cooldown, and a count (no boxes) for the live view.
                 self._tracker.reset()
                 if people:
                     self._report(max(people, key=lambda d: d.confidence), now, frame, boxes=people)
+                if self._live:
+                    self._live.submit(CameraView(self.camera.id, len(people), False, aspect))
 
         if now - self._last_snapshot_at >= self._config.snapshot_interval:
             self._last_snapshot_at = now

@@ -6,10 +6,75 @@ import { api } from "@/lib/api";
 import { can, useAuth } from "@/lib/auth";
 import { mediamtxWebrtcUrl } from "@/lib/config";
 import { useSocketEvent } from "@/lib/socket";
-import type { Camera, CameraStatus } from "@/lib/types";
+import type { Camera, CameraStatus, CameraView } from "@/lib/types";
 import { useClock } from "@/lib/use-clock";
 import { CameraIcon, ChevronLeftIcon, ExpandIcon, Grid1Icon, Grid4Icon, Grid9Icon, LiveIcon, NoSignalIcon } from "./icons";
 import { Button, EmptyState, ErrorText, IconButton, PageHeader } from "./ui";
+
+// Who each camera sees, from the AI engine; dropped if updates stop (the engine went away).
+const VIEW_STALE_MS = 3000;
+// The tiles are 16:9; a picture of another shape is shown letterboxed inside.
+const TILE_ASPECT = 16 / 9;
+
+function useLivePeople(): Record<string, CameraView> {
+  const [views, setViews] = useState<Record<string, { view: CameraView; at: number }>>({});
+  useSocketEvent<{ cameras: CameraView[] }>("live:people", ({ cameras }) => {
+    const at = Date.now();
+    setViews((prev) => {
+      const next = { ...prev };
+      for (const view of cameras) {
+        if (view.people > 0) next[view.camera_id] = { view, at };
+        else delete next[view.camera_id];
+      }
+      return next;
+    });
+  });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setViews((prev) => {
+        const stale = Object.keys(prev).filter((id) => now - prev[id].at > VIEW_STALE_MS);
+        if (!stale.length) return prev;
+        const next = { ...prev };
+        for (const id of stale) delete next[id];
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return Object.fromEntries(Object.entries(views).map(([id, v]) => [id, v.view]));
+}
+
+/**
+ * Boxes around the people the AI is following, over the live picture. Updates come about twice a
+ * second; each box glides to its new place over that time, so movement looks continuous.
+ */
+function PeopleBoxes({ view, focused }: { view: CameraView; focused: boolean }) {
+  // Where the picture sits inside the 16:9 tile (letterboxed if its shape differs), in tile percent.
+  const wide = view.aspect >= TILE_ASPECT;
+  const w = wide ? 100 : (view.aspect / TILE_ASPECT) * 100;
+  const h = wide ? (TILE_ASPECT / view.aspect) * 100 : 100;
+  const left = (100 - w) / 2;
+  const top = (100 - h) / 2;
+  return (
+    <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+      {view.boxes.map(({ id, box: [x1, y1, x2, y2] }) => (
+        <div key={id}
+             className="absolute rounded-[3px] border-2 border-sodium shadow-[0_0_0_1px_rgb(0_0_0/.45)] transition-[left,top,width,height] duration-500 ease-linear motion-reduce:transition-none"
+             style={{
+               left: `${left + Math.max(0, x1) * w}%`, top: `${top + Math.max(0, y1) * h}%`,
+               width: `${(Math.min(1, x2) - Math.max(0, x1)) * w}%`, height: `${(Math.min(1, y2) - Math.max(0, y1)) * h}%`,
+             }}>
+          {/* Above the box, or just inside it when the box reaches the top of the picture. */}
+          <span className={`absolute left-[-2px] bg-sodium px-1.5 font-display font-semibold leading-tight text-night ${focused ? "text-sm" : "text-[11px]"}
+                            ${y1 < 0.08 ? "top-0 rounded-br-[3px]" : "-top-px -translate-y-full rounded-t-[3px]"}`}>
+            Person
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 // Media tokens last 12 hours; refresh well before so a player that reconnects still works.
 const TOKEN_REFRESH_MS = 6 * 60 * 60 * 1000;
@@ -31,7 +96,7 @@ function columnsFor(layout: Layout, count: number): number {
 const SNOW = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E")`;
 
 /** The burned-in overlay a real camera draws on its picture: status, name and clock. */
-function Osd({ camera, now, onFocus, focused }: { camera: Camera; now: Date; onFocus?: () => void; focused: boolean }) {
+function Osd({ camera, now, onFocus, focused, people }: { camera: Camera; now: Date; onFocus?: () => void; focused: boolean; people: number }) {
   const live = camera.enabled && camera.status === "online";
   const shadow = { textShadow: "0 1px 2px rgb(0 0 0 / .9), 0 0 8px rgb(0 0 0 / .5)" };
   return (
@@ -42,6 +107,11 @@ function Osd({ camera, now, onFocus, focused }: { camera: Camera; now: Date; onF
             <><span className="h-2 w-2 animate-tally rounded-full bg-tally" />Live</>
           ) : (
             <span className="text-white/70">{camera.enabled ? "No signal" : "Turned off"}</span>
+          )}
+          {live && people > 0 && (
+            <span role="status" className="ml-1.5 rounded bg-sodium px-1.5 py-px text-xs font-semibold text-night [text-shadow:none]">
+              {people === 1 ? "Person" : `${people} people`}
+            </span>
           )}
         </span>
         <time className="tabular font-display text-sm font-medium text-white/85">
@@ -64,8 +134,9 @@ function Osd({ camera, now, onFocus, focused }: { camera: Camera; now: Date; onF
   );
 }
 
-function Tile({ camera, now, focused, onFocus }: { camera: Camera; now: Date; focused: boolean; onFocus?: () => void }) {
+function Tile({ camera, now, focused, onFocus, view }: { camera: Camera; now: Date; focused: boolean; onFocus?: () => void; view?: CameraView }) {
   const live = camera.enabled && camera.status === "online" && camera.media_token;
+  const people = live && view ? view.people : 0;
   return (
     <figure className="group relative aspect-video overflow-hidden bg-black">
       {live ? (
@@ -83,7 +154,10 @@ function Tile({ camera, now, focused, onFocus }: { camera: Camera; now: Date; fo
           )}
         </div>
       )}
-      <Osd camera={camera} now={now} onFocus={onFocus} focused={focused} />
+      {people > 0 && view?.tracked && <PeopleBoxes view={view} focused={focused} />}
+      {/* Someone in view: the whole screen gets an amber edge, visible even in a crowded wall. */}
+      {people > 0 && <div className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-sodium" aria-hidden="true" />}
+      <Osd camera={camera} now={now} onFocus={onFocus} focused={focused} people={people} />
     </figure>
   );
 }
@@ -96,6 +170,7 @@ export function CameraGrid({ aside }: { aside?: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [layout, setLayout] = useState<Layout>("auto");
   const [focusId, setFocusId] = useState<string | null>(null);
+  const views = useLivePeople();
 
   useEffect(() => {
     const saved = localStorage.getItem(LAYOUT_KEY);
@@ -177,7 +252,7 @@ export function CameraGrid({ aside }: { aside?: React.ReactNode }) {
     focused ? (
         <div className="flex flex-col gap-3">
           <div className="overflow-hidden rounded-xl ring-1 ring-bezel">
-            <Tile camera={focused} now={now} focused />
+            <Tile camera={focused} now={now} focused view={views[focused.id]} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setFocusId(null)}><ChevronLeftIcon size={16} />All cameras</Button>
@@ -193,7 +268,7 @@ export function CameraGrid({ aside }: { aside?: React.ReactNode }) {
         <div className="grid grid-cols-1 gap-[3px] overflow-hidden rounded-xl sm:grid-cols-(--cols)"
              style={{ "--cols": `repeat(${cols}, minmax(0, 1fr))` } as React.CSSProperties}>
           {cameras.map((camera) => (
-            <Tile key={camera.id} camera={camera} now={now} focused={false}
+            <Tile key={camera.id} camera={camera} now={now} focused={false} view={views[camera.id]}
                   onFocus={cameras.length > 1 ? () => setFocusId(camera.id) : undefined} />
           ))}
         </div>

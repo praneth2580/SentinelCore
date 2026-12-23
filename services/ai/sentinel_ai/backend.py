@@ -86,6 +86,11 @@ class BackendClient:
         response = self._client.post("/internal/status", json=status, timeout=5.0)
         response.raise_for_status()
 
+    def post_live(self, cameras: list[dict[str, Any]]) -> None:
+        """Who each camera sees right now, for boxes over live video. Not stored."""
+        response = self._client.post("/internal/live", json={"cameras": cameras}, timeout=2.0)
+        response.raise_for_status()
+
     def post_tracks(self, tracks: list[dict[str, Any]]) -> None:
         response = self._client.post("/internal/tracks", json={"tracks": tracks}, timeout=2.0)
         response.raise_for_status()

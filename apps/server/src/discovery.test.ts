@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import { onvifStreams, probeOnvif, securityHeader, tag } from "./discovery/onvif.js";
 import { authorization, parseChallenge, parseResponse, rtspRequest } from "./discovery/rtsp.js";
 import {
-  candidatePaths, clientAddress, isPrivateIPv4, resolveStream, subnetsToScan, withCredentials, type FoundCamera,
+  candidatePaths, clientAddress, isPrivateIPv4, resolveStream, subnetsToScan, suggestedName, withCredentials, type FoundCamera,
 } from "./discovery/scan.js";
 
 const md5 = (s: string) => createHash("md5").update(s).digest("hex");
@@ -101,6 +101,14 @@ test("stream addresses are tried in the maker's order", () => {
   assert.equal(candidatePaths({ kind: "rtsp", server: null, name: "TP-Link Tapo C200" })[0], "/stream1");
   assert.equal(candidatePaths({ kind: "ipwebcam", server: null, name: "phone" })[0], "/h264_ulaw.sdp");
   assert.equal(withCredentials("rtsp://10.0.0.5:554/x", undefined), "rtsp://10.0.0.5:554/x");
+});
+
+test("found cameras get a name people recognise", () => {
+  assert.equal(suggestedName({ manufacturer: "Pavel Khlebovich", model: "IP Webcam" }), "Phone camera (IP Webcam)");
+  assert.equal(suggestedName({ title: "IP Webcam" }), "Phone camera (IP Webcam)");
+  assert.equal(suggestedName({ manufacturer: "CP PLUS", model: "CP-UNC-TA21PL3" }), "CP PLUS CP-UNC-TA21PL3");
+  assert.equal(suggestedName({ server: "Hikvision-Webs" }), "Hikvision camera");
+  assert.equal(suggestedName({ server: "Rtsp Server/3.0" }), "Camera");
 });
 
 // ---- ONVIF ----
