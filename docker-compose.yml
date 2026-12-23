@@ -99,7 +99,7 @@ services:
       BACKEND_URL: http://server:4000
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
       MEDIAMTX_RTSP_URL: rtsp://mediamtx:8554
-      DETECTION_INTERVAL_SECONDS: ${DETECTION_INTERVAL_SECONDS:-0.5}
+      DETECTION_INTERVAL_SECONDS: ${DETECTION_INTERVAL_SECONDS:-0.2}
       EVENT_COOLDOWN_SECONDS: ${EVENT_COOLDOWN_SECONDS:-30}
       MODELS_DIR: /models
       PERSON_MODEL: ${PERSON_MODEL:-yolox_tiny.onnx}
@@ -107,6 +107,11 @@ services:
       ONNX_THREADS: ${ONNX_THREADS:-2}
     volumes:
       - ./data/models:/models:ro
+      # Intel graphics, if the computer has them: video decoding and detection run there.
+      # Without graphics Docker just creates an empty folder; 226 is the graphics devices' number.
+      - /dev/dri:/dev/dri
+    device_cgroup_rules:
+      - "c 226:* rmw"
     depends_on:
       - server
       - mediamtx

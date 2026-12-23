@@ -45,11 +45,19 @@ function useLivePeople(): Record<string, CameraView> {
   return Object.fromEntries(Object.entries(views).map(([id, v]) => [id, v.view]));
 }
 
+// Time from the AI's check to the box being drawn (sending, relaying), roughly.
+const BOX_DELAY_S = 0.15;
+// Never move a box further ahead than this share of the picture on prediction alone.
+const MAX_LEAD = 0.15;
+
 /**
- * Boxes around the people the AI is following, over the live picture. Updates come about twice a
- * second; each box glides to its new place over that time, so movement looks continuous.
+ * Boxes around the people the AI is following, over the live picture. Each update says where a
+ * person was and how fast they are moving; the box glides, at that speed, to where they should be
+ * when the next update comes, so it keeps up with them instead of trailing behind.
  */
 function PeopleBoxes({ view, focused }: { view: CameraView; focused: boolean }) {
+  const interval = Math.min(2, Math.max(0.1, view.interval ?? 0.5));
+  const lead = (v: number) => Math.max(-MAX_LEAD, Math.min(MAX_LEAD, v * (interval + BOX_DELAY_S)));
   // Where the picture sits inside the 16:9 tile (letterboxed if its shape differs), in tile percent.
   const wide = view.aspect >= TILE_ASPECT;
   const w = wide ? 100 : (view.aspect / TILE_ASPECT) * 100;
@@ -58,10 +66,13 @@ function PeopleBoxes({ view, focused }: { view: CameraView; focused: boolean }) 
   const top = (100 - h) / 2;
   return (
     <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-      {view.boxes.map(({ id, box: [x1, y1, x2, y2] }) => (
+      {view.boxes.map(({ id, box, vx, vy }) => {
+        const [x1, y1, x2, y2] = [box[0] + lead(vx), box[1] + lead(vy), box[2] + lead(vx), box[3] + lead(vy)];
+        return (
         <div key={id}
-             className="absolute rounded-[3px] border-2 border-sodium shadow-[0_0_0_1px_rgb(0_0_0/.45)] transition-[left,top,width,height] duration-500 ease-linear motion-reduce:transition-none"
+             className="absolute rounded-[3px] border-2 border-sodium shadow-[0_0_0_1px_rgb(0_0_0/.45)] transition-[left,top,width,height] ease-linear motion-reduce:transition-none"
              style={{
+               transitionDuration: `${Math.round(interval * 1000)}ms`,
                left: `${left + Math.max(0, x1) * w}%`, top: `${top + Math.max(0, y1) * h}%`,
                width: `${(Math.min(1, x2) - Math.max(0, x1)) * w}%`, height: `${(Math.min(1, y2) - Math.max(0, y1)) * h}%`,
              }}>
@@ -71,7 +82,8 @@ function PeopleBoxes({ view, focused }: { view: CameraView; focused: boolean }) 
             Person
           </span>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

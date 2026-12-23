@@ -21,6 +21,15 @@ export type PathConfig = {
 
 export type CameraSource = { stream_path: string; source_url: string; record: boolean };
 
+// MediaMTX path of a camera's smaller stream: "<stream_path>_sub". Stream paths are only lowercase
+// letters, digits and dashes, so this can't clash with another camera's path.
+export const ANALYSIS_SUFFIX = "_sub";
+
+/** The smaller stream's path config: pulled for the AI engine only, never recorded. */
+export function analysisPathConfig(camera: CameraSource & { analysis_source_url: string }): PathConfig {
+  return { ...desiredPathConfig({ ...camera, source_url: camera.analysis_source_url }), record: false };
+}
+
 export function desiredPathConfig(camera: CameraSource): PathConfig {
   return {
     source: camera.source_url,

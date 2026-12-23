@@ -4,9 +4,11 @@
 export type FeatureStatus = "on" | "limited" | "off" | "setup";
 export type AiFeature = { key: string; status: FeatureStatus; reason: string };
 export type AiStatus = {
-  hardware: { cpus: number; memory_gb: number | null; accelerator: string | null };
+  // decoder: what decodes camera video, "processor" or "Intel graphics".
+  hardware: { cpus: number; memory_gb: number | null; accelerator: string | null; decoder: string };
   model: string | null;
   seconds_per_check: number | null;
+  decode_cores: number; // processor cores decoding camera video takes
   cameras: number;
   interval: number;
   features: AiFeature[];
@@ -28,6 +30,8 @@ export function parseAiStatus(body: unknown): AiStatus | null {
   if (!h || typeof h !== "object" || !isNumber(h.cpus, 1, 4096)) return null;
   if (h.memory_gb !== null && !isNumber(h.memory_gb, 0, 1e6)) return null;
   if (h.accelerator !== null && !isText(h.accelerator, 80)) return null;
+  if (h.decoder !== undefined && !isText(h.decoder, 80)) return null;
+  if (b.decode_cores !== undefined && !isNumber(b.decode_cores, 0, 4096)) return null;
   if (b.model !== null && !isText(b.model, 200)) return null;
   if (b.seconds_per_check !== null && !isNumber(b.seconds_per_check, 0, 3600)) return null;
   if (!isNumber(b.cameras, 0, 10_000) || !isNumber(b.interval, 0, 3600)) return null;
@@ -38,9 +42,11 @@ export function parseAiStatus(body: unknown): AiStatus | null {
     features.push({ key: f.key, status: f.status as FeatureStatus, reason: f.reason });
   }
   return {
-    hardware: { cpus: h.cpus, memory_gb: (h.memory_gb as number | null) ?? null, accelerator: (h.accelerator as string | null) ?? null },
+    hardware: { cpus: h.cpus, memory_gb: (h.memory_gb as number | null) ?? null, accelerator: (h.accelerator as string | null) ?? null,
+                decoder: (h.decoder as string | undefined) ?? "processor" },
     model: (b.model as string | null) ?? null,
     seconds_per_check: (b.seconds_per_check as number | null) ?? null,
+    decode_cores: (b.decode_cores as number | undefined) ?? 0,
     cameras: b.cameras,
     interval: b.interval,
     features,

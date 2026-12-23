@@ -21,8 +21,17 @@ ACCELERATORS = (
     ("CUDAExecutionProvider", "NVIDIA graphics card"),
     ("DmlExecutionProvider", "graphics card"),
     ("CoreMLExecutionProvider", "Apple Neural Engine"),
-    ("OpenVINOExecutionProvider", "Intel accelerator"),
 )
+# OpenVINO is offered whenever its onnxruntime build is installed; it is only worth using when
+# OpenVINO actually sees Intel graphics.
+OPENVINO = "OpenVINOExecutionProvider"
+OPENVINO_GPU_OPTIONS = {
+    "device_type": "GPU",
+    # Let the processor sleep while the graphics work, instead of waiting busily.
+    "enable_opencl_throttling": "true",
+    # Compiling the model for the graphics takes seconds; keep the result for the next start.
+    "cache_dir": "/tmp/openvino-cache",
+}
 
 # Use at most this share of the measured capacity, so decoding video and the rest of the
 # system keep some room.
@@ -39,15 +48,24 @@ TRACKING_RESUME_RATE = 1.1 # once off, needs this much to come back
 DETECTION_LIMITED_RATE = 1 / 3
 
 
+Provider = str | tuple[str, dict]  # an onnxruntime provider, optionally with its options
+
+
+def provider_name(provider: Provider) -> str:
+    return provider if isinstance(provider, str) else provider[0]
+
+
 @dataclass(frozen=True)
 class Hardware:
     cpus: int
     memory_gb: float | None
     accelerator: str | None   # e.g. "NVIDIA graphics card", or None for the processor only
-    providers: tuple[str, ...]  # onnxruntime providers to use, best first
+    providers: tuple[Provider, ...]  # onnxruntime providers to use, best first
+    decoder: str = "processor"  # what decodes video: "processor" or "Intel graphics"
 
     def as_dict(self) -> dict:
-        return {"cpus": self.cpus, "memory_gb": self.memory_gb, "accelerator": self.accelerator}
+        return {"cpus": self.cpus, "memory_gb": self.memory_gb, "accelerator": self.accelerator,
+                "decoder": self.decoder}
 
 
 def _cpu_count() -> int:
@@ -65,23 +83,37 @@ def _memory_gb() -> float | None:
         return None
 
 
-def choose_providers(available: list[str] | tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
+def choose_providers(available: list[str] | tuple[str, ...],
+                     openvino_devices: list[str] | tuple[str, ...] = ()) -> tuple[tuple[Provider, ...], str | None]:
     """The best accelerator onnxruntime offers here (with the processor as fallback) and its name."""
     for provider, name in ACCELERATORS:
         if provider in available:
             return (provider, "CPUExecutionProvider"), name
+    if OPENVINO in available and any(d.startswith("GPU") for d in openvino_devices):
+        return ((OPENVINO, dict(OPENVINO_GPU_OPTIONS)), "CPUExecutionProvider"), "Intel graphics"
     return ("CPUExecutionProvider",), None
 
 
-def probe_hardware(available_providers: list[str] | None = None) -> Hardware:
+def openvino_devices() -> list[str]:
+    """Devices OpenVINO can use here (e.g. ["CPU", "GPU"]), or [] without its onnxruntime build."""
+    try:
+        from onnxruntime.capi import _pybind_state
+        return list(_pybind_state.get_available_openvino_device_ids())
+    except (ImportError, AttributeError, RuntimeError):
+        return []
+
+
+def probe_hardware(available_providers: list[str] | None = None, decoder: str = "processor") -> Hardware:
     if available_providers is None:
         try:
             import onnxruntime as ort
             available_providers = ort.get_available_providers()
         except ImportError:
             available_providers = []
-    providers, accelerator = choose_providers(available_providers)
-    return Hardware(cpus=_cpu_count(), memory_gb=_memory_gb(), accelerator=accelerator, providers=providers)
+    devices = openvino_devices() if OPENVINO in available_providers else []
+    providers, accelerator = choose_providers(available_providers, devices)
+    return Hardware(cpus=_cpu_count(), memory_gb=_memory_gb(), accelerator=accelerator, providers=providers,
+                    decoder=decoder)
 
 
 def parallel_runs(hardware: Hardware, onnx_threads: int) -> int:
@@ -144,7 +176,7 @@ def _cameras_text(cameras: int) -> str:
     return "1 camera" if cameras == 1 else f"{cameras} cameras"
 
 
-def make_plan(*, cameras: int, seconds_per_check: float | None, parallel: int, preferred_interval: float,
+def make_plan(*, cameras: int, seconds_per_check: float | None, parallel: float, preferred_interval: float,
               model_loaded: bool, map_ready: bool, previous: "Plan | None" = None) -> Plan:
     """Check rate and feature states for this many cameras at this speed. Pure: see test_capacity.py."""
     interval = preferred_interval
@@ -203,9 +235,12 @@ class Planner:
     """Keeps a running measure of how long checks take and the current plan. Thread-safe."""
 
     def __init__(self, *, parallel: int, preferred_interval: float, model_loaded: bool,
-                 benchmark_seconds: float | None) -> None:
+                 benchmark_seconds: float | None, cpus: int | None = None, accelerated: bool = False) -> None:
         self._lock = threading.Lock()
         self._parallel = parallel
+        self._cpus = cpus
+        self._accelerated = accelerated
+        self._decode: dict[str, float] = {}  # processor cores each camera's decoding uses
         self._preferred = preferred_interval
         self._model_loaded = model_loaded
         self._seconds = benchmark_seconds
@@ -228,11 +263,33 @@ class Planner:
         with self._lock:
             self._seconds = seconds if self._seconds is None else self._seconds * 0.95 + seconds * 0.05
 
+    def record_decode(self, camera_id: str, cores: float) -> None:
+        """Processor cores one camera's video decoding used, measured over the last stretch."""
+        with self._lock:
+            self._decode[camera_id] = max(0.0, cores)
+
+    def forget_decode(self, camera_id: str) -> None:
+        with self._lock:
+            self._decode.pop(camera_id, None)
+
+    @property
+    def decode_cores(self) -> float:
+        with self._lock:
+            return sum(self._decode.values())
+
+    def effective_parallel(self) -> float:
+        """Analyses that can run at once, after the processor time decoding video takes."""
+        if self._accelerated or not self._cpus:
+            return self._parallel
+        cores_per_run = self._cpus / self._parallel
+        free = max(cores_per_run / 2, self._cpus - self.decode_cores)
+        return min(self._parallel, free / cores_per_run)
+
     def update(self, cameras: int, map_ready: bool) -> tuple[Plan, bool]:
         """Recomputes the plan; returns it and whether anything a person would notice changed."""
         with self._lock:
             seconds = self._seconds
-        plan = make_plan(cameras=cameras, seconds_per_check=seconds, parallel=self._parallel,
+        plan = make_plan(cameras=cameras, seconds_per_check=seconds, parallel=self.effective_parallel(),
                          preferred_interval=self._preferred, model_loaded=self._model_loaded,
                          map_ready=map_ready, previous=self._plan)
         changed = (plan.interval != self._plan.interval

@@ -71,6 +71,7 @@ function ManualForm({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
   const [path, setPath] = useState("");
   const [pathEdited, setPathEdited] = useState(false);
   const [source, setSource] = useState("");
+  const [smaller, setSmaller] = useState("");
   const [record, setRecord] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,7 +81,7 @@ function ManualForm({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
     setBusy(true);
     setError("");
     try {
-      await api("/cameras", { method: "POST", body: { name, stream_path: path, source_url: source, record } });
+      await api("/cameras", { method: "POST", body: { name, stream_path: path, source_url: source, analysis_source_url: smaller.trim() || null, record } });
       onAdded();
     } catch (err) {
       setError((err as Error).message);
@@ -103,6 +104,11 @@ function ManualForm({ onAdded, onCancel }: { onAdded: () => void; onCancel: () =
              hint='From the camera maker, e.g. rtsp://user:password@192.168.1.10:554/stream1. Use "publisher" to push a stream in with FFmpeg.'>
         <Input value={source} required placeholder="rtsp://user:password@192.168.1.10:554/stream1"
                onChange={(e) => setSource(e.target.value)} autoComplete="off" spellCheck={false} />
+      </Field>
+      <Field label="Smaller stream address (optional)" className="md:col-span-2"
+             hint="Most cameras also send a smaller picture, often the same address ending in stream2, 102 or subtype=1. People are looked for in it, which takes far less of this computer's time; recordings keep full quality.">
+        <Input value={smaller} placeholder="rtsp://user:password@192.168.1.10:554/stream2"
+               onChange={(e) => setSmaller(e.target.value)} autoComplete="off" spellCheck={false} />
       </Field>
       <div className="flex flex-wrap items-center gap-4 md:col-span-2">
         <Toggle label="Record continuously" checked={record} onChange={setRecord} />

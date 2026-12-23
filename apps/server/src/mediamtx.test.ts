@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { desiredPathConfig, pathNeedsUpdate, withoutCredentials, type PathConfig } from "./mediamtx/client.js";
+import { analysisPathConfig, desiredPathConfig, pathNeedsUpdate, withoutCredentials, type PathConfig } from "./mediamtx/client.js";
 
 const camera = { stream_path: "gate", source_url: "rtsp://admin:s3cret@192.168.1.20:554/stream1", record: true };
 const desired = desiredPathConfig(camera);
@@ -32,4 +32,11 @@ test("RTSP cameras are pulled over TCP", () => {
   assert.equal(desired.rtspTransport, "tcp");
   assert.equal(desiredPathConfig({ ...camera, source_url: "publisher" }).rtspTransport, "automatic");
   assert.equal(desiredPathConfig({ ...camera, source_url: "rtmp://10.0.0.2/live" }).rtspTransport, "automatic");
+});
+
+test("a camera's smaller stream is pulled for the AI engine and never recorded", () => {
+  const sub = analysisPathConfig({ ...camera, record: true, analysis_source_url: "rtsp://admin:pw@192.168.1.20:554/stream2" });
+  assert.equal(sub.source, "rtsp://admin:pw@192.168.1.20:554/stream2");
+  assert.equal(sub.record, false);
+  assert.equal(sub.rtspTransport, "tcp");
 });

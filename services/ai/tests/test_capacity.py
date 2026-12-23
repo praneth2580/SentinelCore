@@ -122,3 +122,33 @@ class HardwareTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IntelAndDecodingTest(unittest.TestCase):
+    def test_intel_graphics_only_when_openvino_sees_them(self):
+        from sentinel_ai.capacity import OPENVINO, choose_providers
+        providers, name = choose_providers([OPENVINO, "CPUExecutionProvider"], ["CPU", "GPU"])
+        self.assertEqual(name, "Intel graphics")
+        self.assertEqual(providers[0][0], OPENVINO)
+        self.assertEqual(providers[0][1]["device_type"], "GPU")
+        # The OpenVINO build installed on a computer without Intel graphics: the processor.
+        self.assertEqual(choose_providers([OPENVINO, "CPUExecutionProvider"], ["CPU"]), (("CPUExecutionProvider",), None))
+        # A graphics card is still preferred.
+        self.assertEqual(choose_providers(["CUDAExecutionProvider", OPENVINO], ["GPU"])[1], "NVIDIA graphics card")
+
+    def test_decoding_video_leaves_less_room_for_checks(self):
+        planner = Planner(parallel=2, preferred_interval=0.2, model_loaded=True, benchmark_seconds=0.04, cpus=4)
+        free, _ = planner.update(8, map_ready=False)
+        planner.record_decode("a", 1.0)
+        planner.record_decode("b", 1.0)
+        busy, _ = planner.update(8, map_ready=False)
+        self.assertAlmostEqual(planner.effective_parallel(), 1.0)
+        self.assertGreater(busy.interval, free.interval)
+        planner.forget_decode("a")
+        planner.forget_decode("b")
+        self.assertEqual(planner.effective_parallel(), 2)
+
+    def test_decoding_does_not_slow_checks_on_an_accelerator(self):
+        planner = Planner(parallel=1, preferred_interval=0.2, model_loaded=True, benchmark_seconds=0.02, cpus=4, accelerated=True)
+        planner.record_decode("a", 3.5)
+        self.assertEqual(planner.effective_parallel(), 1)

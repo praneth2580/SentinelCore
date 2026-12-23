@@ -3,6 +3,7 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { parseAiStatus, setAiStatus } from "../ai-status.js";
 import { config } from "../config.js";
 import { liveViewFor, parseLiveReport } from "../live-people.js";
+import { ANALYSIS_SUFFIX } from "../mediamtx/client.js";
 import { pool } from "../db.js";
 import { decodeSnapshot } from "../event-snapshots.js";
 import { recordEvent } from "../events.js";
@@ -27,10 +28,15 @@ function requireInternalToken(req: Request, res: Response, next: NextFunction): 
 
 internalRouter.use(requireInternalToken);
 
-/** Enabled cameras, each with its map calibration (or null). */
+/**
+ * Enabled cameras, each with its map calibration (or null). analysis_path is the MediaMTX path to
+ * look for people in: the camera's smaller stream if it has one, otherwise its main one.
+ */
 internalRouter.get("/cameras", async (_req, res) => {
   const { rows } = await pool.query(
-    `SELECT c.id, c.name, c.stream_path, k.image_points, k.map_points
+    `SELECT c.id, c.name, c.stream_path,
+            CASE WHEN c.analysis_source_url IS NULL THEN c.stream_path ELSE c.stream_path || '${ANALYSIS_SUFFIX}' END AS analysis_path,
+            k.image_points, k.map_points
        FROM cameras c LEFT JOIN camera_calibrations k ON k.camera_id = c.id
       WHERE c.enabled ORDER BY c.name`,
   );

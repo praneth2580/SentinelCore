@@ -77,6 +77,11 @@ function CameraRow({ camera, onChanged }: { camera: Camera; onChanged: () => voi
           <div className="mt-0.5 truncate text-sm text-haze">
             {camera.source_url_masked ?? `/${camera.stream_path}`}
           </div>
+          {camera.analysis_source_url_masked && (
+            <div className="truncate text-xs text-haze/80" title={camera.analysis_source_url_masked}>
+              People are found in its smaller stream
+            </div>
+          )}
         </div>
         {manage && (
           <div className="flex items-center gap-5">

@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from sentinel_ai.camera_tracking import CameraTrack
@@ -37,6 +38,21 @@ class LiveBoxesTest(unittest.TestCase):
         seen = CameraTrack(id="a", box=(0.1, 0.2, 0.3, 0.8), confidence=0.9, first_seen=0, last_seen=9.6, vx=0.05)
         stale = CameraTrack(id="b", box=(0.5, 0.2, 0.6, 0.8), confidence=0.9, first_seen=0, last_seen=8.0)
         self.assertEqual(track_boxes([seen, stale], now=10.0), [{"id": "a", "box": [0.1, 0.2, 0.3, 0.8], "vx": 0.05, "vy": 0.0}])
+
+
+class SendingTest(unittest.TestCase):
+    def test_sent_right_after_a_check(self):
+        backend = SentBackend()
+        live = LiveBoxes(backend)
+        live.start()
+        try:
+            live.submit(CameraView("a", 1, True, 1.78, [{"id": "x"}], interval=0.2))
+            deadline = time.monotonic() + 1.0
+            while not backend.posts and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertEqual(backend.posts[0][0]["interval"], 0.2)
+        finally:
+            live.stop()
 
 
 class WorkerLiveTest(unittest.TestCase):

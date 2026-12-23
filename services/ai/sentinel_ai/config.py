@@ -35,7 +35,7 @@ class Config:
             internal_api_token=_required("INTERNAL_API_TOKEN"),
             mediamtx_rtsp_url=os.environ.get("MEDIAMTX_RTSP_URL", "rtsp://localhost:8554").rstrip("/"),
             # Tracking people on the map needs at least ~2 frames per second per camera.
-            detection_interval=float(os.environ.get("DETECTION_INTERVAL_SECONDS", "0.5")),
+            detection_interval=float(os.environ.get("DETECTION_INTERVAL_SECONDS", "0.2")),
             event_cooldown=float(os.environ.get("EVENT_COOLDOWN_SECONDS", "30")),
             camera_refresh_interval=float(os.environ.get("CAMERA_REFRESH_SECONDS", "15")),
             models_dir=Path(os.environ.get("MODELS_DIR", "data/models")),

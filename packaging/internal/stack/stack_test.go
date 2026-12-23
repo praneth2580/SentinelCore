@@ -92,11 +92,13 @@ func TestParsePS(t *testing.T) {
 }
 
 func TestComposeFileUsesOnlyNamedVolumes(t *testing.T) {
-	// Paths on the host differ per OS; the installed stack must not bind-mount any, except the
-	// Docker socket (a Linux path even on Docker Desktop).
+	// Paths on the host differ per OS; the installed stack must not bind-mount any, except
+	// Linux paths that exist (or are harmlessly created) even inside Docker Desktop's VM: the
+	// Docker socket, and /dev/dri for Intel graphics.
+	allowed := func(l string) bool { return strings.Contains(l, "docker.sock") || l == "- /dev/dri:/dev/dri" }
 	for _, line := range strings.Split(string(ComposeFile), "\n") {
 		l := strings.TrimSpace(line)
-		if strings.HasPrefix(l, "- ./") || strings.HasPrefix(l, "- /") && !strings.Contains(l, "docker.sock") {
+		if strings.HasPrefix(l, "- ./") || strings.HasPrefix(l, "- /") && !allowed(l) {
 			t.Errorf("bind mount in compose file: %s", l)
 		}
 	}

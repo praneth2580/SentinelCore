@@ -17,6 +17,8 @@ class Camera:
     id: str
     name: str
     stream_path: str
+    # The MediaMTX path to look for people in: the camera's smaller stream, or stream_path.
+    analysis_path: str | None = None
     # Map calibration: normalized image points and matching [lat, lng] points, or None.
     image_points: Points | None = None
     map_points: Points | None = None
@@ -49,7 +51,7 @@ class BackendClient:
         response = self._client.get("/internal/cameras")
         response.raise_for_status()
         return [
-            Camera(id=c["id"], name=c["name"], stream_path=c["stream_path"],
+            Camera(id=c["id"], name=c["name"], stream_path=c["stream_path"], analysis_path=c.get("analysis_path"),
                    image_points=_points(c.get("image_points")), map_points=_points(c.get("map_points")))
             for c in response.json()
         ]

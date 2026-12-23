@@ -1,7 +1,6 @@
 """One worker thread per camera: sample frames, run detectors, report events and map sightings."""
 
 import logging
-import os
 import threading
 import time
 
@@ -12,6 +11,7 @@ from .camera_tracking import CameraTracker, TrackUpdate
 from .capacity import Planner
 from .config import Config
 from .detectors import Detection, MotionDetector, PersonDetector
+from .frames import DecoderChoice, FrameSource
 from .fusion import Fusion
 from .live_boxes import CameraView, LiveBoxes, track_boxes
 from .geo import GroundProjector, LocalFrame
@@ -19,19 +19,18 @@ from .tracking import Observation
 
 log = logging.getLogger(__name__)
 
-# Read streams from MediaMTX over TCP: with UDP, a lost packet becomes a broken frame.
-os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
-
 SNAPSHOT_MAX_WIDTH = 1280
 # While following people, a "person" event means someone new appeared; at most one per camera
 # this often, so a group arriving one by one doesn't become a burst of events.
 NEW_PERSON_MIN_GAP = 10.0
+# How often the processor time spent decoding a camera is measured, for the capacity planner.
+DECODE_MEASURE_SECONDS = 10.0
 
 
 class CameraWorker(threading.Thread):
     def __init__(self, camera: Camera, config: Config, backend: BackendClient,
                  person_detector: PersonDetector | None, fusion: Fusion, planner: Planner,
-                 live: LiveBoxes | None = None) -> None:
+                 live: LiveBoxes | None = None, decoders: DecoderChoice | None = None) -> None:
         super().__init__(name=f"camera-{camera.stream_path}", daemon=True)
         self.camera = camera
         self._config = config
@@ -40,6 +39,7 @@ class CameraWorker(threading.Thread):
         self._fusion = fusion
         self._planner = planner
         self._live = live
+        self._decoders = decoders or DecoderChoice(None, False)
         self._motion = MotionDetector()
         self._tracker = CameraTracker()
         self._pending_ids: set[str] = set()  # people who appeared and haven't been reported yet
@@ -53,39 +53,50 @@ class CameraWorker(threading.Thread):
         self._stop_event.set()
 
     def run(self) -> None:
-        url = self._config.stream_url(self.camera.stream_path)
+        # The camera's smaller stream if it has one: far less to decode, as good for finding people.
+        url = self._config.stream_url(self.camera.analysis_path or self.camera.stream_path)
+        # Frames are passed on at most as often as the engine would ever check.
+        max_fps = 1.0 / self._config.detection_interval
+        vaapi_ok = True
         while not self._stop_event.is_set():
-            capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
-            if not capture.isOpened():
+            source = self._decoders.source(url, max_fps, vaapi_ok)
+            if not source.open():
                 log.warning("cannot open stream for %s, retrying in 10s", self.camera.name)
                 self._stop_event.wait(10)
                 continue
-            log.info("reading %s", self.camera.name)
+            log.info("reading %s%s", self.camera.name, " (decoding on the Intel graphics)" if source.vaapi else "")
             try:
-                self._process(capture)
+                self._process(source)
             finally:
-                capture.release()
+                source.close()
+                self._planner.forget_decode(self.camera.id)
                 if self._live:
                     self._live.clear(self.camera.id)
+            if source.vaapi and source.failed_early:
+                log.warning("the graphics couldn't decode %s; decoding it on the processor", self.camera.name)
+                vaapi_ok = False
+            self._stop_event.wait(2)
 
-    def _process(self, capture: cv2.VideoCapture) -> None:
-        next_sample = 0.0
+    def _process(self, source: FrameSource) -> None:
+        measured_cpu, measured_at = source.cpu_seconds(), time.monotonic()
         while not self._stop_event.is_set():
-            # Keep grabbing so the decoder buffer doesn't fall behind; decode only on sample ticks.
-            if not capture.grab():
+            frame = source.latest(timeout=10)
+            if frame is None:
                 log.warning("stream ended for %s", self.camera.name)
                 return
-            now = time.monotonic()
-            if now < next_sample:
-                continue
-            # The planner sets how often this computer can check each camera without falling behind.
-            next_sample = now + self._planner.interval
-            ok, frame = capture.retrieve()
-            if not ok:
-                continue
             started = time.perf_counter()
-            self._analyse(frame, now)
+            self._analyse(frame.image, frame.at)
             self._planner.record(time.perf_counter() - started)
+
+            now = time.monotonic()
+            if now - measured_at >= DECODE_MEASURE_SECONDS:
+                cpu = source.cpu_seconds()
+                if cpu is not None and measured_cpu is not None:
+                    self._planner.record_decode(self.camera.id, (cpu - measured_cpu) / (now - measured_at))
+                measured_cpu, measured_at = cpu, now
+            # The planner sets how often this computer can check each camera without falling
+            # behind; the next check takes the newest frame then.
+            self._stop_event.wait(max(0.0, frame.at + self._planner.interval - time.monotonic()))
 
     def _analyse(self, frame, now: float) -> None:
         for detection in self._motion.detect(frame):
@@ -100,7 +111,8 @@ class CameraWorker(threading.Thread):
                 self._submit_to_map(people)
                 if self._live:
                     boxes = track_boxes(update.confirmed, now)
-                    self._live.submit(CameraView(self.camera.id, len(boxes), True, aspect, boxes))
+                    self._live.submit(CameraView(self.camera.id, len(boxes), True, aspect, boxes,
+                                                 interval=self._planner.interval))
             else:
                 # Too slow to follow people here: an event whenever someone is seen, at most
                 # once per cooldown, and a count (no boxes) for the live view.

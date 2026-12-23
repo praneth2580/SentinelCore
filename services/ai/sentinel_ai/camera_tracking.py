@@ -74,8 +74,11 @@ class CameraTracker:
     def __init__(self, confirm_hits: int = 3, base_gate: float = 0.6, gate_per_second: float = 1.2,
                  max_speed: float = 3.0, min_lost_seconds: float = 2.0, lost_checks: float = 3.0,
                  relink_seconds: float = 30.0, relink_iou: float = 0.5,
-                 alpha: float = 0.6, beta: float = 0.3) -> None:
-        self.confirm_hits = confirm_hits          # sightings before a track counts as a person
+                 alpha: float = 0.6, beta: float = 0.3, confirm_seconds: float = 0.8) -> None:
+        self.confirm_hits = confirm_hits          # sightings before a track counts as a person...
+        # ...spread over at least this long, so checking more often doesn't confirm brief false
+        # detections sooner.
+        self.confirm_seconds = confirm_seconds
         self.base_gate = base_gate                # box heights a person may move between close checks
         self.gate_per_second = gate_per_second    # ...plus this much per second between checks
         self.max_speed = max_speed                # box heights per second; faster is noise
@@ -183,5 +186,5 @@ class CameraTracker:
         track.last_seen = now
         track.hits += 1
         track.path.append((now, *track.foot))
-        if track.hits >= self.confirm_hits:
+        if track.hits >= self.confirm_hits and now - track.first_seen >= self.confirm_seconds:
             track.confirmed = True

@@ -209,6 +209,31 @@ const PATHS: { brand: RegExp | null; path: string }[] = [
   { brand: null, path: "/live.sdp" },
   { brand: null, path: "/" },
 ];
+// The same makers' smaller second stream. SentinelCore looks for people in it, which needs far less
+// work than decoding the full picture; recording and live view keep the main stream.
+const SUB_PATHS: [string, string][] = [
+  ["/Streaming/Channels/101", "/Streaming/Channels/102"],
+  ["/cam/realmonitor?channel=1&subtype=0", "/cam/realmonitor?channel=1&subtype=1"],
+  ["/stream1", "/stream2"],
+  ["/h264Preview_01_main", "/h264Preview_01_sub"],
+  ["/unicast/c1/s0/live", "/unicast/c1/s1/live"],
+  ["/live/ch00_0", "/live/ch00_1"],
+  ["/11", "/12"],
+];
+
+export function subStreamPath(mainPath: string): string | null {
+  return SUB_PATHS.find(([main]) => main === mainPath)?.[1] ?? null;
+}
+
+// Smaller than this, people far from the camera are only a few pixels tall.
+const MIN_ANALYSIS_WIDTH = 320;
+
+/** The ONVIF stream to look for people in: the smallest usable one clearly smaller than the main one. */
+export function pickAnalysisStream<T extends { width: number; height: number }>(streams: T[], main: T): T | null {
+  const smaller = streams.filter((s) => s !== main && s.width >= MIN_ANALYSIS_WIDTH && s.width <= main.width * 0.75);
+  return smaller.sort((a, b) => a.width - b.width)[0] ?? null;
+}
+
 const IPWEBCAM_PATHS = ["/h264_ulaw.sdp", "/h264_pcm.sdp", "/h264_opus.sdp"];
 
 export function candidatePaths(camera: Pick<FoundCamera, "kind" | "server" | "name">): string[] {
@@ -226,7 +251,7 @@ export function withCredentials(url: string, creds: Credentials | undefined): st
 }
 
 export type ResolveResult =
-  | { ok: true; source_url: string; detail: string }
+  | { ok: true; source_url: string; detail: string; analysis_url: string | null }
   | { ok: false; reason: "login_needed" | "login_wrong" | "not_found" | "unreachable"; message: string };
 
 /** Finds a working video address for a found camera, checking it with the camera itself. */
@@ -237,16 +262,22 @@ export async function resolveStream(camera: FoundCamera, creds?: Credentials): P
     try {
       const device = await probeOnvif(camera.host, camera.onvif_port);
       const streams = await onvifStreams(camera.host, camera.onvif_port, creds?.username ? creds : undefined, device?.clockOffsetMs ?? 0);
-      for (const s of streams) {
+      // A stream address the camera answers, on the address we reached it at (not the one it reports).
+      const check = async (s: (typeof streams)[number]): Promise<string | null> => {
         const u = new URL(s.uri);
-        const port = Number(u.port || 554);
-        const host = camera.host; // the address we reached it on, not the one it reports
-        const res = await rtspRequest(host, port, "DESCRIBE", `${u.pathname}${u.search}`, creds).catch(() => null);
-        if (res?.status === 200) {
-          u.hostname = host;
-          return { ok: true, source_url: withCredentials(u.toString(), creds), detail: s.width ? `${s.width}×${s.height}` : s.name };
-        }
+        const res = await rtspRequest(camera.host, Number(u.port || 554), "DESCRIBE", `${u.pathname}${u.search}`, creds).catch(() => null);
         if (res?.status === 401) refused = true;
+        if (res?.status !== 200) return null;
+        u.hostname = camera.host;
+        return withCredentials(u.toString(), creds);
+      };
+      for (const s of streams) {
+        const source = await check(s);
+        if (!source) continue;
+        const small = pickAnalysisStream(streams, s);
+        const analysis = small ? await check(small) : null;
+        return { ok: true, source_url: source, analysis_url: analysis,
+                 detail: s.width ? `${s.width}×${s.height}${analysis && small ? `, people found in ${small.width}×${small.height}` : ""}` : s.name };
       }
     } catch (err) {
       if (err instanceof OnvifError && err.unauthorized) refused = true;
@@ -265,7 +296,10 @@ export async function resolveStream(camera: FoundCamera, creds?: Credentials): P
       }
       reached = true;
       if (res.status === 200) {
-        return { ok: true, source_url: withCredentials(`rtsp://${camera.host}:${port}${path}`, creds), detail: path };
+        const sub = subStreamPath(path);
+        const subOk = sub ? (await rtspRequest(camera.host, port, "DESCRIBE", sub, creds).catch(() => null))?.status === 200 : false;
+        return { ok: true, source_url: withCredentials(`rtsp://${camera.host}:${port}${path}`, creds), detail: path,
+                 analysis_url: sub && subOk ? withCredentials(`rtsp://${camera.host}:${port}${sub}`, creds) : null };
       }
       if (res.status === 401) {
         refused = true;

@@ -6,7 +6,8 @@ import { after, before, test } from "node:test";
 import { onvifStreams, probeOnvif, securityHeader, tag } from "./discovery/onvif.js";
 import { authorization, parseChallenge, parseResponse, rtspRequest } from "./discovery/rtsp.js";
 import {
-  candidatePaths, clientAddress, isPrivateIPv4, resolveStream, subnetsToScan, suggestedName, withCredentials, type FoundCamera,
+  candidatePaths, clientAddress, isPrivateIPv4, pickAnalysisStream, resolveStream, subnetsToScan, subStreamPath, suggestedName,
+  withCredentials, type FoundCamera,
 } from "./discovery/scan.js";
 
 const md5 = (s: string) => createHash("md5").update(s).digest("hex");
@@ -36,7 +37,7 @@ test("RTSP responses are parsed, preferring a Digest challenge", () => {
 });
 
 // A fake camera: DESCRIBE on `path` with Digest login admin / "p@ss:word".
-function fakeCamera(path: string, server = "Hikvision-Webs"): Server {
+function fakeCamera(paths: string | string[], server = "Hikvision-Webs"): Server {
   const realm = "IP Camera";
   const nonce = "0123456789abcdef";
   return createServer((socket) => {
@@ -51,7 +52,7 @@ function fakeCamera(path: string, server = "Hikvision-Webs"): Server {
       const p = parseChallenge(`Digest ${auth}`).params;
       const expected = md5(`${md5(`admin:${realm}:p@ss:word`)}:${nonce}:${md5(`DESCRIBE:${p.uri}`)}`);
       if (p.username !== "admin" || p.response !== expected) return head("401 Unauthorized", `WWW-Authenticate: Digest realm="${realm}", nonce="${nonce}"\r\n`);
-      if (new URL(uri).pathname + new URL(uri).search !== path) return head("404 Not Found");
+      if (![paths].flat().includes(new URL(uri).pathname + new URL(uri).search)) return head("404 Not Found");
       head("200 OK", "Content-Type: application/sdp\r\nContent-Length: 0\r\n");
     });
   });
@@ -76,7 +77,8 @@ test("talks to a camera that wants a Digest login", async () => {
 
 test("finds the video address with the right login", async () => {
   const result = await resolveStream(found(), { username: "admin", password: "p@ss:word" });
-  assert.deepEqual(result, { ok: true, source_url: `rtsp://admin:p%40ss%3Aword@127.0.0.1:${cameraPort}/Streaming/Channels/101`, detail: "/Streaming/Channels/101" });
+  assert.deepEqual(result, { ok: true, source_url: `rtsp://admin:p%40ss%3Aword@127.0.0.1:${cameraPort}/Streaming/Channels/101`,
+                             detail: "/Streaming/Channels/101", analysis_url: null });
   // The address survives being parsed back, password included.
   assert.equal(decodeURIComponent(new URL((result as { source_url: string }).source_url).password), "p@ss:word");
 });
@@ -94,6 +96,25 @@ test("finds a path that isn't the maker's usual one", async () => {
   const result = await resolveStream({ ...found(), name: "Camera", server: "Rtsp Server/3.0", rtsp_ports: [port] }, { username: "admin", password: "p@ss:word" });
   odd.close();
   assert.equal(result.ok && result.detail, "/live/ch00_0");
+});
+
+test("finds the camera's smaller stream for looking for people", async () => {
+  const both = fakeCamera(["/Streaming/Channels/101", "/Streaming/Channels/102"]);
+  await new Promise<void>((r) => both.listen(0, "127.0.0.1", r));
+  const port = (both.address() as AddressInfo).port;
+  const result = await resolveStream({ ...found(), rtsp_ports: [port] }, { username: "admin", password: "p@ss:word" });
+  both.close();
+  assert.equal(result.ok && result.analysis_url, `rtsp://admin:p%40ss%3Aword@127.0.0.1:${port}/Streaming/Channels/102`);
+  assert.equal(subStreamPath("/cam/realmonitor?channel=1&subtype=0"), "/cam/realmonitor?channel=1&subtype=1");
+  assert.equal(subStreamPath("/live"), null);
+});
+
+test("picks the smallest usable ONVIF stream, clearly smaller than the main one", () => {
+  const main = { width: 2560, height: 1440 };
+  const streams = [main, { width: 1920, height: 1080 }, { width: 640, height: 360 }, { width: 176, height: 144 }];
+  assert.equal(pickAnalysisStream(streams, main)?.width, 640);
+  assert.equal(pickAnalysisStream([main, { width: 2304, height: 1296 }], main), null);
+  assert.equal(pickAnalysisStream([main], main), null);
 });
 
 test("stream addresses are tried in the maker's order", () => {

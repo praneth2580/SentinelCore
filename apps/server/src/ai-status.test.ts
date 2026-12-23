@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { currentAiStatus, parseAiStatus, publicAiStatus, setAiStatus, STALE_AFTER_MS } from "./ai-status.js";
 
 const report = {
-  hardware: { cpus: 4, memory_gb: 7.6, accelerator: null },
+  hardware: { cpus: 4, memory_gb: 7.6, accelerator: null, decoder: "Intel graphics" },
+  decode_cores: 0.12,
   model: "yolox_tiny.onnx",
   seconds_per_check: 0.0812,
   cameras: 3,

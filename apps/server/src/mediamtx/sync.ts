@@ -3,7 +3,7 @@ import { pool } from "../db.js";
 import { recordEvent } from "../events.js";
 import { broadcast } from "../realtime.js";
 import {
-  addPath, deletePath, desiredPathConfig, listActivePaths, listPathConfigs, MediaMtxError, pathNeedsUpdate, replacePath,
+  ANALYSIS_SUFFIX, addPath, analysisPathConfig, deletePath, desiredPathConfig, listActivePaths, listPathConfigs, MediaMtxError, pathNeedsUpdate, replacePath,
 } from "./client.js";
 
 // Keeps MediaMTX's path list matching the cameras table, and cameras.status matching
@@ -17,6 +17,7 @@ type CameraRow = {
   name: string;
   stream_path: string;
   source_url: string;
+  analysis_source_url: string | null;
   enabled: boolean;
   record: boolean;
   status: "unknown" | "online" | "offline";
@@ -57,42 +58,49 @@ export async function syncCameras(): Promise<void> {
 
 async function runSync(): Promise<void> {
   const { rows: cameras } = await pool.query<CameraRow>(
-    "SELECT id, name, stream_path, source_url, enabled, record, status FROM cameras",
+    "SELECT id, name, stream_path, source_url, analysis_source_url, enabled, record, status FROM cameras",
   );
   const existing = new Map((await listPathConfigs()).map((p) => [p.name, p]));
   const enabled = cameras.filter((c) => c.enabled);
   const justAdded = new Set<string>();
 
-  for (const camera of enabled) {
-    const desired = desiredPathConfig(camera);
-    const current = existing.get(camera.stream_path);
+  // Each enabled camera's path, and its smaller stream's path if it has one.
+  const paths = enabled.flatMap((camera) => [
+    { name: camera.stream_path, desired: desiredPathConfig(camera) },
+    ...(camera.analysis_source_url
+      ? [{ name: camera.stream_path + ANALYSIS_SUFFIX, desired: analysisPathConfig({ ...camera, analysis_source_url: camera.analysis_source_url }) }]
+      : []),
+  ]);
+
+  for (const { name, desired } of paths) {
+    const current = existing.get(name);
     try {
       if (!current) {
-        await addPath(camera.stream_path, desired);
-        lastApplied.set(camera.stream_path, JSON.stringify(desired));
-        justAdded.add(camera.stream_path);
-        console.log(`MediaMTX: added path ${camera.stream_path}`);
-      } else if (pathNeedsUpdate(current, desired, lastApplied.get(camera.stream_path))) {
-        await replacePath(camera.stream_path, desired);
-        lastApplied.set(camera.stream_path, JSON.stringify(desired));
-        justAdded.add(camera.stream_path);
-        console.log(`MediaMTX: updated path ${camera.stream_path}`);
-      } else if (!lastApplied.has(camera.stream_path)) {
+        await addPath(name, desired);
+        lastApplied.set(name, JSON.stringify(desired));
+        justAdded.add(name);
+        console.log(`MediaMTX: added path ${name}`);
+      } else if (pathNeedsUpdate(current, desired, lastApplied.get(name))) {
+        await replacePath(name, desired);
+        lastApplied.set(name, JSON.stringify(desired));
+        justAdded.add(name);
+        console.log(`MediaMTX: updated path ${name}`);
+      } else if (!lastApplied.has(name)) {
         // Already right after a restart of this server: remember it as sent.
-        lastApplied.set(camera.stream_path, JSON.stringify(desired));
+        lastApplied.set(name, JSON.stringify(desired));
       }
-      lastCameraError.delete(camera.stream_path);
+      lastCameraError.delete(name);
     } catch (err) {
       // One bad camera must not block the rest.
       if (!(err instanceof MediaMtxError) || err.status === undefined) throw err;
-      if (lastCameraError.get(camera.stream_path) !== err.message) {
-        console.error(`MediaMTX: could not configure ${camera.stream_path}: ${err.message}`);
-        lastCameraError.set(camera.stream_path, err.message);
+      if (lastCameraError.get(name) !== err.message) {
+        console.error(`MediaMTX: could not configure ${name}: ${err.message}`);
+        lastCameraError.set(name, err.message);
       }
     }
   }
 
-  const wanted = new Set(enabled.map((c) => c.stream_path));
+  const wanted = new Set(paths.map((p) => p.name));
   for (const name of existing.keys()) {
     if (!wanted.has(name) && !isReservedPath(name)) {
       await deletePath(name);

@@ -53,12 +53,24 @@ function HardwareSummary({ status }: { status: AiStatus }) {
   if (!hw) return null;
   const memory = hw.memory_gb ? ` and ${Math.round(hw.memory_gb)} GB of memory` : "";
   const runsOn = hw.accelerator ? `the ${hw.accelerator}` : "the processor (no graphics card is used)";
+  const decodedOn = hw.decoder === "Intel graphics" ? "the Intel graphics" : "the processor";
+  const decodeShare = hw.decoder !== "Intel graphics" && status.decode_cores
+    ? Math.round((status.decode_cores / hw.cpus) * 100) : 0;
   const cameras = status.cameras ?? 0;
   return (
     <div className="max-w-prose space-y-1 text-sm text-haze">
       <p>
-        This computer has {hw.cpus} processor {hw.cpus === 1 ? "core" : "cores"}{memory}. Detection runs on {runsOn}.
+        This computer has {hw.cpus} processor {hw.cpus === 1 ? "core" : "cores"}{memory}.{" "}
+        {runsOn === decodedOn
+          ? <>Detection and video decoding run on {runsOn}.</>
+          : <>Detection runs on {runsOn}; camera video is decoded on {decodedOn}.</>}
       </p>
+      {decodeShare >= 5 && (
+        <p>
+          Decoding camera video takes about {decodeShare}% of the processor. Cameras with a smaller second stream
+          need far less: add them again from the network search, or give that stream&apos;s address.
+        </p>
+      )}
       {status.seconds_per_check ? (
         <p>
           One check takes about {Math.max(1, Math.round(status.seconds_per_check * 1000))} ms.{" "}

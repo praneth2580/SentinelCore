@@ -106,7 +106,7 @@ class PersonDetector:
     PERSON_CLASS = 0  # COCO
 
     def __init__(self, model_path: Path, confidence: float = 0.45, nms_threshold: float = 0.45,
-                 threads: int = 2, providers: tuple[str, ...] = ("CPUExecutionProvider",)) -> None:
+                 threads: int = 2, providers: tuple = ("CPUExecutionProvider",)) -> None:
         import onnxruntime as ort
 
         options = ort.SessionOptions()
@@ -117,9 +117,13 @@ class PersonDetector:
         except Exception as exc:  # an accelerator listed but not usable (driver missing, etc.)
             if providers == ("CPUExecutionProvider",):
                 raise
-            log.warning("could not use %s (%s); using the processor", providers[0], exc)
+            log.warning("could not use %s (%s); using the processor",
+                        providers[0] if isinstance(providers[0], str) else providers[0][0], exc)
             self._session = ort.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
         self.provider = self._session.get_providers()[0]
+        # OpenVINO quietly falls back to the processor if the graphics can't take the model.
+        if providers[0] != "CPUExecutionProvider" and self.provider == "CPUExecutionProvider":
+            log.warning("the accelerator didn't take the model; detection runs on the processor")
         model_input = self._session.get_inputs()[0]
         self._input_name = model_input.name
         height, width = model_input.shape[2], model_input.shape[3]
@@ -141,7 +145,7 @@ class PersonDetector:
 
 
 def load_person_detector(model_path: Path, confidence: float, threads: int,
-                         providers: tuple[str, ...] = ("CPUExecutionProvider",)) -> PersonDetector | None:
+                         providers: tuple = ("CPUExecutionProvider",)) -> PersonDetector | None:
     if not model_path.is_file():
         log.warning("no person model at %s; person detection and the live map are off "
                     "(run scripts/download-models.sh)", model_path)

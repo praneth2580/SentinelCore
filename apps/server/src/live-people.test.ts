@@ -15,6 +15,9 @@ test("a live report is checked and trimmed to known fields", () => {
   const parsed = parseLiveReport({ cameras: [view(CAM_A)] });
   assert.deepEqual(parsed?.[0].boxes[0], { id: "a1b2c3d4", box: [0.1, 0.2, 0.3, 0.9], vx: 0.05, vy: 0 });
   assert.ok(parseLiveReport({ cameras: [{ ...view(CAM_A), people: 0, boxes: [] }] }));
+  assert.equal(parseLiveReport({ cameras: [{ ...view(CAM_A), interval: 0.2 }] })?.[0].interval, 0.2);
+  assert.equal(parseLiveReport({ cameras: [view(CAM_A)] })?.[0].interval, 0.5);
+  assert.equal(parseLiveReport({ cameras: [{ ...view(CAM_A), interval: -1 }] }), null);
   assert.equal(parseLiveReport({ cameras: [{ ...view(CAM_A), camera_id: "x" }] }), null);
   assert.equal(parseLiveReport({ cameras: [{ ...view(CAM_A), boxes: [{ id: "a", box: [0, 0, 1], vx: 0, vy: 0 }] }] }), null);
   assert.equal(parseLiveReport({ cameras: [{ ...view(CAM_A), aspect: 0 }] }), null);

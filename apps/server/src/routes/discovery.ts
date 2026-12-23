@@ -113,11 +113,12 @@ discoveryRouter.post("/add", async (req, res) => {
   for (let n = 2; used.has(streamPath); n++) streamPath = `${base}-${n}`;
 
   const { rows } = await pool.query<{ id: string; name: string; stream_path: string }>(
-    "INSERT INTO cameras (name, source_url, stream_path, record) VALUES ($1, $2, $3, $4) RETURNING id, name, stream_path",
-    [cameraName, result.source_url, streamPath, record],
+    `INSERT INTO cameras (name, source_url, analysis_source_url, stream_path, record) VALUES ($1, $2, $3, $4, $5)
+     RETURNING id, name, stream_path`,
+    [cameraName, result.source_url, result.analysis_url, streamPath, record],
   );
   void syncCameras();
   await audit(req.user, "camera.created", { type: "camera", id: rows[0].id, label: rows[0].name },
-              { stream_path: streamPath, record, found_on_network: true });
+              { stream_path: streamPath, record, found_on_network: true, smaller_stream: result.analysis_url !== null });
   res.status(201).json({ ...rows[0], detail: result.detail });
 });

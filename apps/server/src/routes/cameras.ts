@@ -19,6 +19,7 @@ type CameraRow = {
   id: string;
   name: string;
   source_url: string;
+  analysis_source_url: string | null;
   stream_path: string;
   enabled: boolean;
   record: boolean;
@@ -41,6 +42,11 @@ function validSource(value: unknown): value is string {
   }
 }
 
+/** The optional smaller stream: an address MediaMTX can pull, or empty/null for none. */
+function validAnalysisSource(value: unknown): boolean {
+  return value === null || value === "" || (validSource(value) && value !== "publisher");
+}
+
 /** Hides the password in a camera URL. */
 function maskSource(source: string): string {
   try {
@@ -55,12 +61,15 @@ function maskSource(source: string): string {
 /** What a client may see. Operators also get the masked source URL. */
 /** What a client may see: live-view tokens need live.view, the masked URL needs cameras.manage. */
 function present(camera: CameraRow, req: Request) {
-  const { source_url, ...rest } = camera;
+  const { source_url, analysis_source_url, ...rest } = camera;
   return {
     ...rest,
     // Lets the browser open this camera's live stream from MediaMTX.
     ...(can(req.user!, "live.view") ? { media_token: createMediaToken(camera.stream_path, req.user!.id) } : {}),
-    ...(can(req.user!, "cameras.manage") ? { source_url_masked: maskSource(source_url) } : {}),
+    ...(can(req.user!, "cameras.manage") ? {
+      source_url_masked: maskSource(source_url),
+      analysis_source_url_masked: analysis_source_url ? maskSource(analysis_source_url) : null,
+    } : {}),
   };
 }
 
@@ -86,7 +95,7 @@ camerasRouter.post("/", requirePermission("cameras.manage"), async (req, res) =>
     res.status(403).json({ error: "adding cameras needs access to all cameras" });
     return;
   }
-  const { name, source_url, stream_path, record = false } = req.body ?? {};
+  const { name, source_url, stream_path, record = false, analysis_source_url = null } = req.body ?? {};
   if (typeof name !== "string" || !name.trim()) {
     res.status(400).json({ error: "name is required" });
     return;
@@ -103,14 +112,18 @@ camerasRouter.post("/", requirePermission("cameras.manage"), async (req, res) =>
     res.status(400).json({ error: "record must be true or false" });
     return;
   }
+  if (!validAnalysisSource(analysis_source_url)) {
+    res.status(400).json({ error: "the smaller stream must be an rtsp:// address like the main one, or left empty" });
+    return;
+  }
   const { rows: clash } = await pool.query("SELECT 1 FROM cameras WHERE stream_path = $1", [stream_path]);
   if (clash.length) {
     res.status(409).json({ error: "stream_path already in use" });
     return;
   }
   const { rows } = await pool.query<CameraRow>(
-    "INSERT INTO cameras (name, source_url, stream_path, record) VALUES ($1, $2, $3, $4) RETURNING *",
-    [name.trim(), source_url, stream_path, record],
+    "INSERT INTO cameras (name, source_url, analysis_source_url, stream_path, record) VALUES ($1, $2, $3, $4, $5) RETURNING *",
+    [name.trim(), source_url, analysis_source_url || null, stream_path, record],
   );
   void syncCameras();
   await audit(req.user, "camera.created", { type: "camera", id: rows[0].id, label: rows[0].name },
@@ -124,13 +137,17 @@ camerasRouter.patch("/:id", requirePermission("cameras.manage"), async (req, res
     res.status(404).json({ error: "camera not found" });
     return;
   }
-  const { name, source_url, enabled, record } = req.body ?? {};
+  const { name, source_url, enabled, record, analysis_source_url } = req.body ?? {};
   if (name !== undefined && (typeof name !== "string" || !name.trim())) {
     res.status(400).json({ error: "name must be a non-empty string" });
     return;
   }
   if (source_url !== undefined && !validSource(source_url)) {
     res.status(400).json({ error: "invalid source_url" });
+    return;
+  }
+  if (analysis_source_url !== undefined && !validAnalysisSource(analysis_source_url)) {
+    res.status(400).json({ error: "the smaller stream must be an rtsp:// address like the main one, or empty" });
     return;
   }
   if ((enabled !== undefined && typeof enabled !== "boolean") || (record !== undefined && typeof record !== "boolean")) {
@@ -143,13 +160,15 @@ camerasRouter.patch("/:id", requirePermission("cameras.manage"), async (req, res
        source_url = COALESCE($3, source_url),
        enabled    = COALESCE($4, enabled),
        record     = COALESCE($5, record),
+       analysis_source_url = CASE WHEN $6 THEN $7 ELSE analysis_source_url END,
        updated_at = now()
      WHERE id = $1 RETURNING *`,
-    [camera.id, name?.trim() ?? null, source_url ?? null, enabled ?? null, record ?? null],
+    [camera.id, name?.trim() ?? null, source_url ?? null, enabled ?? null, record ?? null,
+     analysis_source_url !== undefined, analysis_source_url || null],
   );
   void syncCameras();
   await audit(req.user, "camera.updated", { type: "camera", id: camera.id, label: rows[0].name }, {
-    fields: Object.entries({ name, source_url, enabled, record }).filter(([, v]) => v !== undefined).map(([k]) => k),
+    fields: Object.entries({ name, source_url, enabled, record, analysis_source_url }).filter(([, v]) => v !== undefined).map(([k]) => k),
     ...(enabled !== undefined ? { enabled } : {}), ...(record !== undefined ? { record } : {}),
   });
   res.json(present(rows[0], req));

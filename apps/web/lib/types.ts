@@ -71,6 +71,7 @@ export type Camera = {
   created_at: string;
   media_token?: string;     // only with the live.view right
   source_url_masked?: string; // operators and admins only
+  analysis_source_url_masked?: string | null; // the smaller stream people are found in, if any
 };
 
 export type SentinelEvent = {
@@ -210,7 +211,8 @@ export type Dashboard = {
 // ---- who each camera sees right now (boxes over live video) ----
 
 export type LiveBox = { id: string; box: [number, number, number, number]; vx: number; vy: number };
-export type CameraView = { camera_id: string; people: number; tracked: boolean; aspect: number; boxes: LiveBox[] };
+// interval: seconds until the next update for this camera.
+export type CameraView = { camera_id: string; people: number; tracked: boolean; aspect: number; boxes: LiveBox[]; interval?: number };
 
 // ---- finding cameras on the network ----
 
@@ -235,7 +237,8 @@ export type AiStatus = {
   running: boolean;
   features: AiFeature[];
   // Administrators only:
-  hardware?: { cpus: number; memory_gb: number | null; accelerator: string | null };
+  hardware?: { cpus: number; memory_gb: number | null; accelerator: string | null; decoder?: string };
+  decode_cores?: number;
   model?: string | null;
   seconds_per_check?: number | null;
   cameras?: number;

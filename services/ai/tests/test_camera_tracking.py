@@ -37,6 +37,17 @@ class CameraTrackerTest(unittest.TestCase):
         updates = run(tracker, lambda t: [person(0.5, 0.8)] if t == 1.0 else [], seconds=4)
         self.assertEqual(sum(len(u.new) for u in updates), 0)
 
+    def test_checking_often_does_not_confirm_brief_detections_sooner(self):
+        tracker = CameraTracker()
+        # Something seen for half a second at 5 checks a second: 3 sightings, but too brief.
+        updates = run(tracker, lambda t: [person(0.5, 0.8)] if t < 0.5 else [], seconds=3, interval=0.2)
+        self.assertEqual(sum(len(u.new) for u in updates), 0)
+        # A person who stays is confirmed after 0.8 seconds.
+        tracker = CameraTracker()
+        updates = run(tracker, lambda t: [person(0.5, 0.8)], seconds=2, interval=0.2)
+        first = next(i for i, u in enumerate(updates) if u.new)
+        self.assertAlmostEqual(first * 0.2, 0.8, delta=0.01)
+
     def test_two_people_crossing_keep_their_ids(self):
         tracker = CameraTracker()
         # One walks right, one walks left, on slightly different rows; they cross at t = 4.
