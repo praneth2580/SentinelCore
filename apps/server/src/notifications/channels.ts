@@ -14,6 +14,8 @@ export type Delivery = {
   /** Portal path of the picture with a signed token, for phone notifications. */
   snapshotPath: string | null;
   eventId: string | null;
+  /** Offer "I'm on it" where the channel can (phone notifications, Telegram). */
+  ackable?: boolean;
 };
 
 const TIMEOUT = 15_000;
@@ -48,6 +50,8 @@ export async function sendPush(settings: NotificationSettings, userId: string, d
     path: delivery.message.path,
     tag: delivery.message.tag,
     image: delivery.snapshotPath,
+    event_id: delivery.eventId,
+    ackable: !!delivery.ackable,
   });
   const options = {
     vapidDetails: { subject: vapidSubject(settings), publicKey: settings.vapid_public_key, privateKey: settings.vapid_private_key },
@@ -93,15 +97,21 @@ export async function sendTelegram(settings: NotificationSettings, chatId: strin
   const { message } = delivery;
   const text = [`<b>${escapeHtml(message.title)}</b>`, escapeHtml(message.body), message.link ? `<a href="${escapeHtml(message.link)}">Open in SentinelCore</a>` : ""]
     .filter(Boolean).join("\n");
+  // An "I'm on it" button; the bot listener (telegram-link.ts) receives the tap.
+  const markup = delivery.ackable && delivery.eventId
+    ? { inline_keyboard: [[{ text: "I'm on it", callback_data: `ack:${delivery.eventId}` }]] } : undefined;
   if (delivery.snapshot) {
     const form = new FormData();
     form.set("chat_id", chatId);
     form.set("caption", text);
     form.set("parse_mode", "HTML");
+    if (markup) form.set("reply_markup", JSON.stringify(markup));
     form.set("photo", new Blob([new Uint8Array(delivery.snapshot)], { type: "image/jpeg" }), "snapshot.jpg");
     await telegramApi(settings.telegram_bot_token, "sendPhoto", form);
   } else {
-    await telegramApi(settings.telegram_bot_token, "sendMessage", { chat_id: chatId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+    await telegramApi(settings.telegram_bot_token, "sendMessage", {
+      chat_id: chatId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...(markup ? { reply_markup: markup } : {}),
+    });
   }
 }
 

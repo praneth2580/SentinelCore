@@ -8,10 +8,12 @@ import { config } from "./config.js";
 import { pool } from "./db.js";
 import { startCameraSync } from "./mediamtx/sync.js";
 import { migrate } from "./migrate.js";
-import { initRealtime, refreshConnectedUsers } from "./realtime.js";
+import { initRealtime, markConnectedOnSite, refreshConnectedUsers } from "./realtime.js";
 import { deleteOldAuditEntries } from "./audit.js";
 import { deleteOldEventSnapshots } from "./event-snapshots.js";
-import { deleteOldNotificationLog } from "./notifications/dispatch.js";
+import { clientAddress } from "./discovery/scan.js";
+import { deleteOldNotificationLog, escalateDue, sendSummaries } from "./notifications/dispatch.js";
+import { isSiteAddress, markOnSiteNetwork } from "./notifications/presence.js";
 import { ensureVapidKeys } from "./notifications/settings.js";
 import { restartTelegramListener, stopTelegramListener } from "./notifications/telegram-link.js";
 import { alertsRouter } from "./routes/alerts.js";
@@ -51,6 +53,13 @@ api.use("/auth", authRouter);
 // Pictures linked from phone notifications carry their own signed token.
 api.get("/events/:id/snapshot", eventSnapshotByToken);
 api.use(requireAuth);
+// Someone using the portal from the site's own network is nearby, for alerts.
+api.use((req, _res, next) => {
+  if (isSiteAddress(clientAddress(req.headers["x-forwarded-for"] as string | undefined, req.socket.remoteAddress))) {
+    void markOnSiteNetwork(req.user!.id).catch(console.error);
+  }
+  next();
+});
 api.get("/permissions", (_req, res) => {
   res.json(PERMISSIONS);
 });
@@ -99,6 +108,11 @@ startCameraSync();
 setInterval(() => void deleteExpiredSessions().catch(console.error), 60 * 60 * 1000).unref();
 // Picks up accounts that expired while connected.
 setInterval(() => void refreshConnectedUsers().catch(console.error), 60 * 1000).unref();
+// Alerts: tell everyone when nobody took one on in time; morning summaries as waking hours start.
+setInterval(() => void escalateDue().catch(console.error), 10 * 1000).unref();
+setInterval(() => void sendSummaries().catch(console.error), 60 * 1000).unref();
+// The portal left open on the site's network keeps its user counted as nearby.
+setInterval(() => void markConnectedOnSite().catch(console.error), 5 * 60 * 1000).unref();
 function dailyCleanup(): void {
   void deleteOldAuditEntries(config.auditRetentionDays).catch(console.error);
   void deleteOldEventSnapshots(config.snapshotRetentionDays).catch(console.error);

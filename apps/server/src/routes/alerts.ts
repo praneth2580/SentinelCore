@@ -3,7 +3,11 @@ import { Router } from "express";
 import { can, cameraScope } from "../auth/access.js";
 import { pool } from "../db.js";
 import { CHANNELS, type Channel } from "../notifications/channels.js";
-import { sendTestAlert } from "../notifications/dispatch.js";
+import { isLat, isLng } from "../geo-validation.js";
+import { acknowledge, sendTestAlert } from "../notifications/dispatch.js";
+import { isNearSite } from "../notifications/presence.js";
+import { isAwake, nearby } from "../notifications/rules.js";
+import { isUuid } from "../validation.js";
 import { loadPreferences } from "../notifications/preferences.js";
 import { loadSettings, smtpConfigured } from "../notifications/settings.js";
 import { parsePreferences } from "../notifications/validation.js";
@@ -37,9 +41,19 @@ async function overview(userId: string) {
         WHERE l.user_id = $1 ORDER BY l.at DESC LIMIT 20`, [userId]),
     pool.query<{ email: string | null }>("SELECT email FROM users WHERE id = $1", [userId]),
   ]);
-  const { telegram_chat_id, ...rest } = preferences;
+  const { telegram_chat_id, home_seen_at, near_site_at, ...rest } = preferences;
+  const { rows: site } = await pool.query("SELECT 1 FROM map_settings WHERE center_lat IS NOT NULL");
+  const now = new Date();
   return {
     preferences: { ...rest, telegram_connected: !!telegram_chat_id },
+    // Right now, as alerts would see it.
+    status: {
+      ...nearby({ ...preferences, home_seen_at, near_site_at }, now),
+      awake: isAwake(preferences, now),
+      site_located: site.length > 0,
+      nearby_metres: settings.nearby_metres,
+      escalate_after_minutes: settings.escalate_after_minutes,
+    },
     channels: {
       push: { available: !!settings.vapid_public_key, public_key: settings.vapid_public_key },
       telegram: { available: !!settings.telegram_bot_token, bot_username: settings.telegram_bot_username },
@@ -90,6 +104,11 @@ alertsRouter.put("/", async (req, res) => {
     input.camera_ids = rows.map((r) => r.id);
   }
 
+  // Stored as JSON, not as a database array.
+  if (input.waking_hours !== undefined) input.waking_hours = JSON.stringify(input.waking_hours);
+  // Stopping location sharing forgets the last sign it gave.
+  if (input.share_location === false) input.near_site_at = null;
+
   // Column names come from the validators' fixed lists, never from the request.
   const columns = Object.keys(input);
   if (columns.length) {
@@ -98,6 +117,48 @@ alertsRouter.put("/", async (req, res) => {
       [user.id, ...columns.map((c) => input[c])]);
   }
   res.json(await overview(user.id));
+});
+
+/** "I'm on it" for an alert, from the portal or a phone notification's button. */
+alertsRouter.post("/events/:id/ack", async (req, res) => {
+  if (!isUuid(req.params.id)) {
+    res.status(404).json({ error: "alert not found" });
+    return;
+  }
+  const result = await acknowledge(req.params.id, req.user!);
+  if (result.ok) res.json({ by: result.by });
+  else if (result.reason === "taken") res.status(409).json({ error: `${result.by} is already on it.`, by: result.by });
+  else res.status(404).json({ error: "That alert is no longer there, or no one was alerted about it." });
+});
+
+/**
+ * Where this phone is, while the portal is open and the user chose to share it. Only whether it
+ * is near the site is kept, never the position.
+ */
+alertsRouter.post("/location", async (req, res) => {
+  const { lat, lng, accuracy } = req.body ?? {};
+  if (!isLat(lat) || !isLng(lng) || typeof accuracy !== "number" || !Number.isFinite(accuracy) || accuracy < 0) {
+    res.status(400).json({ error: "send {lat, lng, accuracy} from the browser's location" });
+    return;
+  }
+  const prefs = await loadPreferences(req.user!.id);
+  if (!prefs.share_location) {
+    res.status(409).json({ error: "Turn on \"Use this phone's location\" first." });
+    return;
+  }
+  const [{ rows: site }, settings] = await Promise.all([
+    pool.query<{ lat: number; lng: number }>("SELECT center_lat AS lat, center_lng AS lng FROM map_settings WHERE center_lat IS NOT NULL"),
+    loadSettings(),
+  ]);
+  if (!site[0]) {
+    res.status(409).json({ error: "The site's location isn't set on the map yet." });
+    return;
+  }
+  const near = isNearSite({ lat, lng, accuracy }, site[0], settings.nearby_metres);
+  if (near !== null) {
+    await pool.query("UPDATE alert_preferences SET near_site_at = $2 WHERE user_id = $1", [req.user!.id, near ? new Date() : null]);
+  }
+  res.json({ near });
 });
 
 alertsRouter.post("/test", async (req, res) => {

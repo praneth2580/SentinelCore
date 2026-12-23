@@ -83,6 +83,11 @@ export type SentinelEvent = {
   confidence: number | null;
   snapshot_path?: string | null;
   occurred_at: string;
+  importance?: "normal" | "urgent";
+  // Someone was alerted about it, and who said "I'm on it".
+  alerted?: boolean;
+  acknowledged_by_name?: string | null;
+  acknowledged_at?: string | null;
 };
 
 export type RecordingSpan = {
@@ -130,10 +135,10 @@ export type AlertPreferences = {
   on_camera_offline: boolean;
   all_cameras: boolean;
   camera_ids: string[];
-  schedule_enabled: boolean;
-  schedule_start: string;
-  schedule_end: string;
-  schedule_days: number[];
+  waking_hours: WakingWindow[]; // empty: awake all day
+  urgent_while_asleep: boolean;
+  presence: Presence;
+  share_location: boolean;
   timezone: string;
   cooldown_minutes: number;
   push_enabled: boolean;
@@ -144,8 +149,21 @@ export type AlertPreferences = {
   email_enabled: boolean;
 };
 
+// Days name the day a window starts (0 = Sunday); a window may cross midnight.
+export type WakingWindow = { days: number[]; start: string; end: string };
+export type Presence = "auto" | "on_duty" | "away";
+
 export type AlertsOverview = {
   preferences: AlertPreferences;
+  // Right now, as alerts see it.
+  status: {
+    nearby: boolean;
+    reason: "on_duty" | "away" | "home_network" | "location" | "unknown";
+    awake: boolean;
+    site_located: boolean;
+    nearby_metres: number;
+    escalate_after_minutes: number;
+  };
   channels: {
     push: { available: boolean; public_key: string | null };
     telegram: { available: boolean; bot_username: string | null };
@@ -170,6 +188,8 @@ export type NotificationSettings = {
   smtp_configured: boolean;
   ntfy_server: string;
   ntfy_token_set: boolean;
+  escalate_after_minutes: number;
+  nearby_metres: number;
 };
 
 export type DashboardRange = "24h" | "7d" | "30d";

@@ -1,19 +1,19 @@
 // Input checks for alert preferences and channel settings. Pure: see rules.test.ts.
 import { isUuid } from "../validation.js";
+import type { Presence, WakingWindow } from "./rules.js";
 
 type Result<T> = { value: T; error?: undefined } | { value?: undefined; error: string };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const BOOLEAN_FIELDS = [
-  "enabled", "on_person", "on_motion", "on_camera_offline", "all_cameras", "schedule_enabled",
-  "push_enabled", "telegram_enabled", "ntfy_enabled", "email_enabled",
+  "enabled", "on_person", "on_motion", "on_camera_offline", "all_cameras", "urgent_while_asleep",
+  "share_location", "push_enabled", "telegram_enabled", "ntfy_enabled", "email_enabled",
 ] as const;
 
 export type PreferencesInput = Partial<Record<(typeof BOOLEAN_FIELDS)[number], boolean>> & {
   camera_ids?: string[];
-  schedule_start?: string;
-  schedule_end?: string;
-  schedule_days?: number[];
+  waking_hours?: WakingWindow[];
+  presence?: Presence;
   timezone?: string;
   cooldown_minutes?: number;
   paused_until?: Date | null;
@@ -43,16 +43,27 @@ export function parsePreferences(body: unknown, now = new Date()): Result<Prefer
     }
     out.camera_ids = [...new Set(b.camera_ids)];
   }
-  for (const key of ["schedule_start", "schedule_end"] as const) {
-    if (b[key] === undefined) continue;
-    if (typeof b[key] !== "string" || !TIME.test(b[key] as string)) return { error: `${key} must be a time like 22:00` };
-    out[key] = b[key] as string;
-  }
-  if (b.schedule_days !== undefined) {
-    if (!Array.isArray(b.schedule_days) || !b.schedule_days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) {
-      return { error: "schedule_days must be days 0 (Sunday) to 6 (Saturday)" };
+  if (b.waking_hours !== undefined) {
+    if (!Array.isArray(b.waking_hours) || b.waking_hours.length > 14) {
+      return { error: "waking_hours must be a list of up to 14 time windows" };
     }
-    out.schedule_days = [...new Set(b.schedule_days as number[])].sort();
+    const windows: WakingWindow[] = [];
+    for (const w of b.waking_hours as Record<string, unknown>[]) {
+      if (!w || typeof w.start !== "string" || !TIME.test(w.start) || typeof w.end !== "string" || !TIME.test(w.end)) {
+        return { error: "each waking-hours window needs a start and end time like 06:30" };
+      }
+      if (!Array.isArray(w.days) || w.days.length === 0 || !w.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) {
+        return { error: "each waking-hours window needs at least one day, 0 (Sunday) to 6 (Saturday)" };
+      }
+      windows.push({ days: [...new Set(w.days as number[])].sort(), start: w.start, end: w.end });
+    }
+    out.waking_hours = windows;
+  }
+  if (b.presence !== undefined) {
+    if (b.presence !== "auto" && b.presence !== "on_duty" && b.presence !== "away") {
+      return { error: "presence must be auto, on_duty or away" };
+    }
+    out.presence = b.presence;
   }
   if (b.timezone !== undefined) {
     if (!isTimeZone(b.timezone)) return { error: "timezone isn't a known time zone" };
@@ -89,6 +100,8 @@ export type SettingsInput = {
   smtp_from?: string | null;
   ntfy_server?: string;
   ntfy_token?: string | null;
+  escalate_after_minutes?: number;
+  nearby_metres?: number;
 };
 
 function httpUrl(value: string): boolean {
@@ -141,6 +154,18 @@ export function parseSettings(body: unknown): Result<SettingsInput> {
   if (b.smtp_secure !== undefined) {
     if (typeof b.smtp_secure !== "boolean") return { error: "smtp_secure must be true or false" };
     out.smtp_secure = b.smtp_secure;
+  }
+  if (b.escalate_after_minutes !== undefined) {
+    if (!Number.isInteger(b.escalate_after_minutes) || (b.escalate_after_minutes as number) < 0 || (b.escalate_after_minutes as number) > 60) {
+      return { error: "the wait before telling everyone must be 0 to 60 minutes" };
+    }
+    out.escalate_after_minutes = b.escalate_after_minutes as number;
+  }
+  if (b.nearby_metres !== undefined) {
+    if (!Number.isInteger(b.nearby_metres) || (b.nearby_metres as number) < 100 || (b.nearby_metres as number) > 20000) {
+      return { error: "nearby must be 100 to 20,000 metres" };
+    }
+    out.nearby_metres = b.nearby_metres as number;
   }
   if (b.ntfy_server !== undefined) {
     if (b.ntfy_server === null || b.ntfy_server === "") out.ntfy_server = "https://ntfy.sh";

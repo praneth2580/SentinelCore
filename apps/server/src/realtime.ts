@@ -2,6 +2,8 @@ import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import { loadActiveUser, type AuthUser } from "./auth/access.js";
 import { getSessionUser, parseCookies, SESSION_COOKIE } from "./auth/sessions.js";
+import { clientAddress } from "./discovery/scan.js";
+import { isSiteAddress, markOnSiteNetwork } from "./notifications/presence.js";
 
 let io: Server | undefined;
 
@@ -18,6 +20,9 @@ export function initRealtime(httpServer: HttpServer): Server {
       const user = await getSessionUser(token);
       if (!user) return next(new Error("unauthorized"));
       socket.data.user = user;
+      socket.data.onSite = isSiteAddress(clientAddress(
+        socket.handshake.headers["x-forwarded-for"] as string | undefined, socket.handshake.address));
+      if (socket.data.onSite) void markOnSiteNetwork(user.id).catch(console.error);
       next();
     } catch (err) {
       next(err as Error);
@@ -43,6 +48,17 @@ export function broadcastEach<T>(event: string, payloadFor: (user: AuthUser) => 
     const payload = user ? payloadFor(user) : null;
     if (payload !== null) socket.emit(event, payload);
   }
+}
+
+/** Keeps users with the portal open on the site's network counted as nearby. */
+export async function markConnectedOnSite(): Promise<void> {
+  if (!io) return;
+  const users = new Set<string>();
+  for (const socket of io.of("/").sockets.values()) {
+    const user = socket.data.user as AuthUser | undefined;
+    if (user && socket.data.onSite) users.add(user.id);
+  }
+  for (const id of users) await markOnSiteNetwork(id);
 }
 
 /**

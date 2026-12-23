@@ -9,6 +9,40 @@ import type { SentinelEvent } from "@/lib/types";
 
 const MAX_EVENTS = 100;
 const FRESH_MS = 2500;
+// "I'm on it" is offered on alerts this recent; older ones are history.
+const ACK_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+/** Who took an alert on, or the button to take it on. */
+function AlertTaker({ event, onTaken }: { event: SentinelEvent; onTaken: (by: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  if (event.acknowledged_by_name) {
+    return <p className="mt-1 text-xs font-medium text-signal">{event.acknowledged_by_name} is on it</p>;
+  }
+  if (!event.alerted || Date.now() - new Date(event.occurred_at).getTime() > ACK_WINDOW_MS) return null;
+  async function take() {
+    setBusy(true);
+    setProblem("");
+    try {
+      const { by } = await api<{ by: string }>(`/alerts/events/${event.id}/ack`, { method: "POST", body: {} });
+      onTaken(by);
+    } catch (err) {
+      // Someone was quicker ("Asha is already on it."); the live update shows their name too.
+      setProblem((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-1.5">
+      <button onClick={take} disabled={busy}
+              className="rounded-md border border-sodium/60 px-2 py-0.5 text-xs font-semibold text-sodium hover:bg-sodium hover:text-night disabled:opacity-60">
+        {busy ? "Telling the others…" : "I'm on it"}
+      </button>
+      {problem && <p className="mt-1 text-xs text-tally">{problem}</p>}
+    </div>
+  );
+}
 
 /** A running log of what the cameras noticed, newest first, grouped by day. */
 export function EventFeed() {
@@ -35,6 +69,12 @@ export function EventFeed() {
       });
     }, FRESH_MS));
   });
+
+  const update = (id: string, patch: Partial<SentinelEvent>) =>
+    setEvents((prev) => prev?.map((e) => (e.id === id ? { ...e, ...patch } : e)) ?? prev);
+  useSocketEvent<{ event_id: string }>("alert:new", ({ event_id }) => update(event_id, { alerted: true }));
+  useSocketEvent<{ event_id: string; by: string; at: string }>("alert:ack", ({ event_id, by, at }) =>
+    update(event_id, { alerted: true, acknowledged_by_name: by, acknowledged_at: at }));
 
   let lastDay = "";
   return (
@@ -69,6 +109,7 @@ export function EventFeed() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-phosphor">{title}</div>
                     {event.camera_name && <div className="truncate text-xs text-haze">{event.camera_name}</div>}
+                    <AlertTaker event={event} onTaken={(by) => update(event.id, { acknowledged_by_name: by })} />
                   </div>
                   <SnapshotThumb event={event} />
                 </div>

@@ -11,7 +11,8 @@ import { api } from "@/lib/api";
 import { Gate, useAuth } from "@/lib/auth";
 import { eventDisplay, formatTime } from "@/lib/event-display";
 import { currentSubscription, deviceLabel, pushSupport, subscribe, unsubscribe, type PushSupport } from "@/lib/push";
-import type { AlertChannel, AlertPreferences, AlertsOverview, Camera } from "@/lib/types";
+import { currentPosition, locationAvailable, LOCATION_SETTING_EVENT, sendPosition } from "@/lib/location";
+import type { AlertChannel, AlertPreferences, AlertsOverview, Camera, WakingWindow } from "@/lib/types";
 
 const CHANNEL_NAMES: Record<AlertChannel, string> = { push: "Phone notification", telegram: "Telegram", ntfy: "ntfy", email: "Email" };
 // Monday first; values are JavaScript day numbers (0 = Sunday).
@@ -43,7 +44,7 @@ function summary(p: AlertPreferences, channels: AlertChannel[]): string {
   if (channels.length === 0) return "On, but there's nowhere to send alerts yet.";
   const what = kinds.length === 1 ? kinds[0] : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
   const where = p.all_cameras ? "on any camera" : `on ${p.camera_ids.length} camera${p.camera_ids.length === 1 ? "" : "s"}`;
-  const when = p.schedule_enabled ? `between ${p.schedule_start} and ${p.schedule_end}` : "at any time";
+  const when = p.waking_hours.length ? "in your waking hours (the rest wait for the morning)" : "at any time";
   const via = channels.map((c) => CHANNEL_NAMES[c].toLowerCase().replace("phone notification", "phone notifications"));
   return `Telling you about ${what} ${where}, ${when}, by ${via.join(" and ")}.`;
 }
@@ -205,8 +206,10 @@ function MyAlerts({ onOpenChannels }: { onOpenChannels: () => void }) {
 
             <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
               <CameraChoice prefs={p} cameras={cameras} onSave={save} />
-              <Schedule prefs={p} onSave={save} />
+              <WakingHours prefs={p} awake={data.status.awake} onSave={save} />
             </div>
+
+            <WhereIAm data={data} onSave={save} onError={setError} />
 
             <Card title="Where alerts arrive">
               <div className="divide-y divide-bezel/60">
@@ -333,45 +336,79 @@ function Choice({ checked, onSelect, label, hint }: { checked: boolean; onSelect
   );
 }
 
-function Schedule({ prefs, onSave }: { prefs: AlertPreferences; onSave: (c: Partial<AlertPreferences>) => void }) {
-  const days = new Set(prefs.schedule_days);
+// Suggested the first time someone sets waking hours.
+const DEFAULT_WAKING: WakingWindow[] = [
+  { days: [1, 2, 3, 4, 5], start: "06:30", end: "23:00" },
+  { days: [0, 6], start: "08:00", end: "23:30" },
+];
+
+function WakingHours({ prefs, awake, onSave }: { prefs: AlertPreferences; awake: boolean; onSave: (c: Partial<AlertPreferences>) => void }) {
   const deviceZone = browserTimeZone();
-  const toggleDay = (day: number) => {
-    const next = new Set(days);
-    if (next.has(day)) next.delete(day); else next.add(day);
-    onSave({ schedule_days: [...next] });
-  };
+  const windows = prefs.waking_hours;
+  const set = (next: WakingWindow[]) => onSave({ waking_hours: next });
+  const change = (i: number, patch: Partial<WakingWindow>) => set(windows.map((w, j) => (j === i ? { ...w, ...patch } : w)));
   return (
-    <Card title="When">
+    <Card title="When I'm awake">
       <div className="flex flex-col gap-2">
-        <Choice checked={!prefs.schedule_enabled} onSelect={() => onSave({ schedule_enabled: false })} label="Any time" />
-        <Choice checked={prefs.schedule_enabled} onSelect={() => onSave({ schedule_enabled: true })}
-                label="Only during set hours" hint="For example, at night or while you're away at work." />
+        <Choice checked={windows.length === 0} onSelect={() => set([])} label="Any time"
+                hint="Alerts come whenever they happen." />
+        <Choice checked={windows.length > 0} onSelect={() => windows.length === 0 && set(DEFAULT_WAKING)}
+                label="I have waking hours" hint="Outside them, alerts wait and come together when you wake up." />
       </div>
-      {prefs.schedule_enabled && (
+      {windows.length > 0 && (
         <div className="mt-4 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-haze">From</span>
-            <input type="time" aria-label="Start time" value={prefs.schedule_start}
-                   onChange={(e) => e.target.value && onSave({ schedule_start: e.target.value })}
-                   className="tabular h-9 rounded-lg border border-bezel bg-night px-2.5 text-phosphor" />
-            <span className="text-haze">to</span>
-            <input type="time" aria-label="End time" value={prefs.schedule_end}
-                   onChange={(e) => e.target.value && onSave({ schedule_end: e.target.value })}
-                   className="tabular h-9 rounded-lg border border-bezel bg-night px-2.5 text-phosphor" />
-            {prefs.schedule_end <= prefs.schedule_start && prefs.schedule_end !== prefs.schedule_start && (
-              <span className="text-haze-dim">next morning</span>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
-            {DAYS.map(([day, label]) => (
-              <button key={day} aria-pressed={days.has(day)} onClick={() => toggleDay(day)}
-                      className={`h-8 w-11 rounded-md text-sm font-medium ring-1 ring-inset ${days.has(day) ? "bg-sodium text-night ring-sodium" : "bg-console-raised text-haze ring-bezel hover:text-phosphor"}`}>
-                {label}
-              </button>
-            ))}
+          {windows.map((w, i) => {
+            const days = new Set(w.days);
+            const toggleDay = (day: number) => {
+              const next = new Set(days);
+              if (next.has(day)) next.delete(day); else next.add(day);
+              if (next.size) change(i, { days: [...next] });
+            };
+            return (
+              <div key={i} className="flex flex-col gap-2 rounded-lg border border-bezel/70 p-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-haze">From</span>
+                  <input type="time" aria-label="Wake up" value={w.start}
+                         onChange={(e) => e.target.value && change(i, { start: e.target.value })}
+                         className="tabular h-9 rounded-lg border border-bezel bg-night px-2.5 text-phosphor" />
+                  <span className="text-haze">to</span>
+                  <input type="time" aria-label="Go to sleep" value={w.end}
+                         onChange={(e) => e.target.value && change(i, { end: e.target.value })}
+                         className="tabular h-9 rounded-lg border border-bezel bg-night px-2.5 text-phosphor" />
+                  {w.end < w.start && <span className="text-haze-dim">next day</span>}
+                  {windows.length > 1 && (
+                    <button aria-label="Remove these hours" title="Remove these hours" onClick={() => set(windows.filter((_, j) => j !== i))}
+                            className="ml-auto rounded-md p-1.5 text-haze hover:bg-console-raised hover:text-phosphor">
+                      <CloseIcon size={16} />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Days">
+                  {DAYS.map(([day, label]) => (
+                    <button key={day} aria-pressed={days.has(day)} onClick={() => toggleDay(day)}
+                            className={`h-7 w-10 rounded-md text-xs font-medium ring-1 ring-inset ${days.has(day) ? "bg-sodium text-night ring-sodium" : "bg-console-raised text-haze ring-bezel hover:text-phosphor"}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          {windows.length < 14 && (
+            <Button size="sm" variant="ghost" className="self-start"
+                    onClick={() => set([...windows, { days: [1, 2, 3, 4, 5], start: "18:00", end: "23:00" }])}>
+              Add more hours
+            </Button>
+          )}
+          <div className="flex flex-col gap-2 border-t border-bezel/60 pt-3">
+            <p className="text-sm font-medium">While I&apos;m asleep</p>
+            <Choice checked={prefs.urgent_while_asleep} onSelect={() => onSave({ urgent_while_asleep: true })}
+                    label="Urgent alerts still wake me" hint="Such as someone on the terrace at night. Others wait for the morning." />
+            <Choice checked={!prefs.urgent_while_asleep} onSelect={() => onSave({ urgent_while_asleep: false })}
+                    label="Everything waits for the morning" hint="Nothing comes until you wake up, urgent alerts included." />
           </div>
           <p className="text-xs text-haze-dim">
+            {awake ? "You're in your waking hours now." : "You're outside your waking hours now: alerts are waiting for you."}{" "}
             Times are in {prefs.timezone.replace(/_/g, " ")}.{" "}
             {!sameZone(prefs.timezone, deviceZone) && (
               <button className="text-sodium hover:underline" onClick={() => onSave({ timezone: deviceZone })}>
@@ -387,6 +424,90 @@ function Schedule({ prefs, onSave }: { prefs: AlertPreferences; onSave: (c: Part
           {COOLDOWNS.map((m) => <option key={m} value={m}>{m === 0 ? "time (no limit)" : m === 60 ? "hour" : `${m} min`}</option>)}
         </Select>
       </label>
+    </Card>
+  );
+}
+
+const NEARBY_TEXT: Record<AlertsOverview["status"]["reason"], string> = {
+  on_duty: "You're on duty, so you count as nearby.",
+  away: "You're set as away.",
+  home_network: "SentinelCore is open on the site's own network.",
+  location: "Your phone's location is near the site.",
+  unknown: "Nothing says you're near the site right now.",
+};
+
+function distanceText(metres: number): string {
+  return metres >= 1000 ? `${Math.round(metres / 100) / 10} km` : `${metres} m`;
+}
+
+function WhereIAm({ data, onSave, onError }: { data: AlertsOverview; onSave: (c: Partial<AlertPreferences>) => Promise<void> | void; onError: (m: string) => void }) {
+  const p = data.preferences;
+  const s = data.status;
+  const [locating, setLocating] = useState(false);
+  const canLocate = locationAvailable();
+
+  async function shareLocation(on: boolean) {
+    if (!on) {
+      await onSave({ share_location: false });
+      window.dispatchEvent(new CustomEvent(LOCATION_SETTING_EVENT, { detail: false }));
+      return;
+    }
+    setLocating(true);
+    try {
+      // Asked here, on the tap, so the browser shows its permission prompt.
+      const position = await currentPosition();
+      await onSave({ share_location: true });
+      await sendPosition(position).catch(() => null);
+      window.dispatchEvent(new CustomEvent(LOCATION_SETTING_EVENT, { detail: true }));
+      await onSave({});
+    } catch (err) {
+      const denied = (err as GeolocationPositionError).code === 1;
+      onError(denied ? "The browser is blocking location for this site. Allow it in the site's settings, then try again."
+                     : "Couldn't get this phone's location. Try again outside or near a window.");
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  return (
+    <Card title="Where I am">
+      <div className="flex flex-col gap-4">
+        <div className="flex items-start gap-3">
+          <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${s.nearby ? "bg-signal" : "bg-haze-dim"}`} aria-hidden="true" />
+          <p className="text-sm">
+            <span className="font-medium">{s.nearby ? "Nearby" : "Not nearby"}.</span>{" "}
+            <span className="text-haze">{NEARBY_TEXT[s.reason]}</span>
+          </p>
+        </div>
+        <p className="max-w-prose text-sm text-haze">
+          {s.escalate_after_minutes > 0
+            ? <>Alerts go first to people within {distanceText(s.nearby_metres)} of the site. If nobody taps &ldquo;I&apos;m on it&rdquo; within {s.escalate_after_minutes} {s.escalate_after_minutes === 1 ? "minute" : "minutes"}, everyone is told.</>
+            : <>Everyone is told about alerts at the same time.</>}
+        </p>
+        <div className="grid gap-2 md:grid-cols-3" role="radiogroup" aria-label="Where I am">
+          <Choice checked={p.presence === "auto"} onSelect={() => onSave({ presence: "auto" })}
+                  label="Work it out" hint="Nearby while SentinelCore is open on the site's Wi-Fi, or your phone is close." />
+          <Choice checked={p.presence === "on_duty"} onSelect={() => onSave({ presence: "on_duty" })}
+                  label="On duty" hint="Always counted as nearby. For guards on a shift." />
+          <Choice checked={p.presence === "away"} onSelect={() => onSave({ presence: "away" })}
+                  label="Away" hint="Told only if nobody nearby takes it on." />
+        </div>
+        {p.presence === "auto" && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-bezel/60 pt-4">
+            <div className="min-w-[14rem] flex-1">
+              <p className="text-sm font-medium">Use this phone&apos;s location</p>
+              <p className="text-xs text-haze">
+                {!s.site_located ? "Needs the site's location, set on the Map page."
+                  : !canLocate ? "Needs SentinelCore opened over https, for example through remote access."
+                  : "Only while SentinelCore is open. Only whether you're near the site is kept, never where you are."}
+              </p>
+            </div>
+            <Toggle label={locating ? "Finding you…" : p.share_location ? "On" : "Off"} checked={p.share_location}
+                    disabled={locating || (!p.share_location && (!s.site_located || !canLocate))}
+                    onChange={(on) => void shareLocation(on)} />
+          </div>
+        )}
+      </div>
     </Card>
   );
 }

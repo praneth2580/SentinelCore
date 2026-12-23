@@ -4,9 +4,8 @@ import type { AlertPreferences } from "./rules.js";
 // Columns returned to the owner. The Telegram link code stays server-side.
 export const PREFERENCE_COLUMNS = `
   user_id, enabled, paused_until, on_person, on_motion, on_camera_offline, all_cameras,
-  camera_ids::text[] AS camera_ids, schedule_enabled,
-  to_char(schedule_start, 'HH24:MI') AS schedule_start, to_char(schedule_end, 'HH24:MI') AS schedule_end,
-  schedule_days::int[] AS schedule_days, timezone, cooldown_minutes, push_enabled,
+  camera_ids::text[] AS camera_ids, waking_hours, urgent_while_asleep, presence, share_location,
+  home_seen_at, near_site_at, timezone, cooldown_minutes, push_enabled,
   telegram_enabled, telegram_chat_id, ntfy_enabled, ntfy_topic, email_enabled`;
 
 /** The user's preferences, created with defaults the first time. */

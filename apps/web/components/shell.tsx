@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentType } from "react";
-import { canAny, useAuth } from "@/lib/auth";
+import { api } from "@/lib/api";
+import { can, canAny, useAuth } from "@/lib/auth";
+import { LOCATION_SETTING_EVENT, useLocationSharing } from "@/lib/location";
 import type { Permission, User } from "@/lib/types";
 import {
   AccountIcon, AuditIcon, BellIcon, CameraIcon, ChipIcon, LiveIcon, MapIcon, Mark, MoreIcon, OverviewIcon, RecordingsIcon, SignOutIcon, UsersIcon,
@@ -167,6 +169,22 @@ function TabBar({ links }: { links: NavLink[] }) {
   );
 }
 
+/** Shares this phone's location for alerts while the portal is open, if the user chose to. */
+function LocationSharing() {
+  const { user } = useAuth();
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!can(user, "events.view")) return;
+    api<{ preferences: { share_location: boolean } }>("/alerts")
+      .then((d) => setEnabled(d.preferences.share_location)).catch(() => {});
+    const onChange = (e: Event) => setEnabled((e as CustomEvent<boolean>).detail);
+    window.addEventListener(LOCATION_SETTING_EVENT, onChange);
+    return () => window.removeEventListener(LOCATION_SETTING_EVENT, onChange);
+  }, [user]);
+  useLocationSharing(enabled);
+  return null;
+}
+
 export function Shell({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const links = LINKS.filter((link) => visible(link, user));
@@ -178,6 +196,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {children}
       </div>
       <TabBar links={links} />
+      <LocationSharing />
     </div>
   );
 }

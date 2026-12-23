@@ -16,6 +16,8 @@ export type NotificationSettings = {
   ntfy_token: string | null;
   vapid_public_key: string | null;
   vapid_private_key: string | null;
+  escalate_after_minutes: number;
+  nearby_metres: number;
 };
 
 // Read on every alert; a single-row primary-key lookup.
@@ -52,5 +54,7 @@ export function publicSettings(s: NotificationSettings) {
     smtp_configured: smtpConfigured(s),
     ntfy_server: s.ntfy_server,
     ntfy_token_set: !!s.ntfy_token,
+    escalate_after_minutes: s.escalate_after_minutes,
+    nearby_metres: s.nearby_metres,
   };
 }

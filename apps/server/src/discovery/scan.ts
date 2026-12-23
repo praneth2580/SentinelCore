@@ -38,7 +38,7 @@ export function isPrivateIPv4(ip: string): boolean {
 const prefixOf = (ip: string) => ip.split(".").slice(0, 3).join(".");
 
 /** This container's own networks (Docker's), which never hold cameras. */
-function ownPrefixes(): Set<string> {
+export function ownPrefixes(): Set<string> {
   const out = new Set<string>();
   for (const list of Object.values(networkInterfaces())) {
     for (const a of list ?? []) if (a.family === "IPv4" && !a.internal) out.add(prefixOf(a.address));

@@ -10,10 +10,12 @@ export type AlertPreferences = {
   on_camera_offline: boolean;
   all_cameras: boolean;
   camera_ids: string[];
-  schedule_enabled: boolean;
-  schedule_start: string; // "HH:MM" or "HH:MM:SS"
-  schedule_end: string;
-  schedule_days: number[]; // 0 = Sunday
+  waking_hours: WakingWindow[]; // empty: awake all day
+  urgent_while_asleep: boolean;
+  presence: Presence;
+  share_location: boolean;
+  home_seen_at: Date | null;
+  near_site_at: Date | null;
   timezone: string;
   cooldown_minutes: number;
   push_enabled: boolean;
@@ -24,7 +26,12 @@ export type AlertPreferences = {
   email_enabled: boolean;
 };
 
-export type AlertEvent = { id: string; camera_id: string | null; type: string };
+// A window of waking hours. Days name the day it starts (0 = Sunday); it may cross midnight.
+export type WakingWindow = { days: number[]; start: string; end: string };
+export type Presence = "auto" | "on_duty" | "away";
+export type Importance = "normal" | "urgent";
+
+export type AlertEvent = { id: string; camera_id: string | null; type: string; importance?: Importance };
 
 /** The preference that covers this kind of event, or null if alerts never cover it. */
 export function wantsKind(prefs: AlertPreferences, type: string): boolean {
@@ -54,22 +61,64 @@ export function localTime(at: Date, timeZone: string): { day: number; minute: nu
 }
 
 /**
- * Whether `at` falls in the daily window. Days name the day a window starts, so a 22:00-06:00
- * window on Friday covers Friday night into Saturday morning. Equal start and end mean all day.
+ * Whether local time (day, minute) falls in a window. Days name the day a window starts, so a
+ * 22:00-06:00 window on Friday covers Friday night into Saturday morning. Equal start and end
+ * mean the whole day.
  */
-export function inSchedule(prefs: Pick<AlertPreferences, "schedule_enabled" | "schedule_start" | "schedule_end" | "schedule_days" | "timezone">,
-                           at: Date): boolean {
-  if (!prefs.schedule_enabled) return true;
-  const { day, minute } = localTime(at, prefs.timezone);
-  const start = minutes(prefs.schedule_start);
-  const end = minutes(prefs.schedule_end);
-  const days = new Set(prefs.schedule_days);
+function inWindow(window: WakingWindow, day: number, minute: number): boolean {
+  const start = minutes(window.start);
+  const end = minutes(window.end);
+  const days = new Set(window.days);
   if (start === end) return days.has(day);
   if (start < end) return days.has(day) && minute >= start && minute < end;
   // Crosses midnight.
   if (minute >= start) return days.has(day);
   if (minute < end) return days.has((day + 6) % 7);
   return false;
+}
+
+/** Whether `at` is in the user's waking hours. No waking hours set means always. */
+export function isAwake(prefs: Pick<AlertPreferences, "waking_hours" | "timezone">, at: Date): boolean {
+  if (prefs.waking_hours.length === 0) return true;
+  const { day, minute } = localTime(at, prefs.timezone);
+  return prefs.waking_hours.some((w) => inWindow(w, day, minute));
+}
+
+// A sign of being nearby counts for this long: the portal checks in every few minutes while open.
+export const NEARBY_FRESH_MS = 15 * 60_000;
+
+export type NearbyReason = "on_duty" | "away" | "home_network" | "location" | "unknown";
+
+/** Whether the user is near the site now, and what says so. */
+export function nearby(prefs: Pick<AlertPreferences, "presence" | "home_seen_at" | "near_site_at">,
+                       now: Date): { nearby: boolean; reason: NearbyReason } {
+  if (prefs.presence === "on_duty") return { nearby: true, reason: "on_duty" };
+  if (prefs.presence === "away") return { nearby: false, reason: "away" };
+  const fresh = (at: Date | null) => at !== null && now.getTime() - new Date(at).getTime() <= NEARBY_FRESH_MS;
+  if (fresh(prefs.home_seen_at)) return { nearby: true, reason: "home_network" };
+  if (fresh(prefs.near_site_at)) return { nearby: true, reason: "location" };
+  return { nearby: false, reason: "unknown" };
+}
+
+/** Send an alert now, or hold it until the user's waking hours start. */
+export function deliveryFor(prefs: Pick<AlertPreferences, "waking_hours" | "timezone" | "urgent_while_asleep">,
+                            importance: Importance, at: Date): "now" | "hold" {
+  if (isAwake(prefs, at)) return "now";
+  return importance === "urgent" && prefs.urgent_while_asleep ? "now" : "hold";
+}
+
+/**
+ * Who is told first. People who are nearby and would get the alert now (awake, or it's urgent)
+ * go first, and everyone else after the wait if nobody takes it on. With nobody nearby, or no
+ * wait set, everyone is told at once.
+ */
+export function splitRecipients<T extends { prefs: AlertPreferences }>(
+  eligible: T[], importance: Importance, at: Date, escalateAfterMinutes: number,
+): { first: T[]; later: T[] } {
+  if (escalateAfterMinutes <= 0) return { first: eligible, later: [] };
+  const first = eligible.filter(({ prefs }) => nearby(prefs, at).nearby && deliveryFor(prefs, importance, at) === "now");
+  if (first.length === 0) return { first: eligible, later: [] };
+  return { first, later: eligible.filter((e) => !first.includes(e)) };
 }
 
 /** Remembers when each user was last alerted per camera and kind. */
@@ -89,12 +138,11 @@ export class Cooldowns {
   }
 }
 
-/** Everything except the cooldown: rights, on/paused, kind, cameras and schedule. */
+/** Everything except the cooldown and timing: rights, on/paused, kind and cameras. */
 export function shouldAlert(user: AuthUser, prefs: AlertPreferences, event: AlertEvent, at: Date): boolean {
   if (!prefs.enabled) return false;
   if (prefs.paused_until && prefs.paused_until > at) return false;
   if (!can(user, "events.view") || !canSeeCamera(user, event.camera_id)) return false;
   if (!wantsKind(prefs, event.type)) return false;
-  if (!prefs.all_cameras && (!event.camera_id || !prefs.camera_ids.includes(event.camera_id))) return false;
-  return inSchedule(prefs, at);
+  return prefs.all_cameras || (!!event.camera_id && prefs.camera_ids.includes(event.camera_id));
 }

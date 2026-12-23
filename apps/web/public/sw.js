@@ -96,22 +96,46 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { title: "SentinelCore", body: event.data ? event.data.text() : "" };
   }
+  // "Asha is on it" replaces the alert on the others' phones (same tag) without buzzing again.
+  const takenNotice = Boolean(data.event_id) && !data.ackable;
   const options = {
     body: data.body || "",
     tag: data.tag || undefined,
-    renotify: Boolean(data.tag),
+    renotify: Boolean(data.tag) && !takenNotice,
     icon: "/icons/icon-192.png",
     // Android draws the small status-bar icon from this picture's shape alone.
     badge: "/icons/badge-96.png",
-    data: { path: data.path || "/" },
+    data: { path: data.path || "/", eventId: data.event_id || null },
+    actions: data.ackable && data.event_id ? [{ action: "ack", title: "I'm on it" }] : [],
   };
   // Android shows a large picture; other systems ignore it.
   if (data.image) options.image = data.image;
   event.waitUntil(self.registration.showNotification(data.title || "SentinelCore", options));
 });
 
+/** "I'm on it" from the notification itself, without opening the portal. */
+async function acknowledge(notification) {
+  const eventId = notification.data?.eventId;
+  let body = "Couldn't reach SentinelCore. Open it to say you're on it.";
+  try {
+    const response = await fetch(`/api/alerts/events/${eventId}/ack`, {
+      method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}",
+    });
+    const result = await response.json().catch(() => ({}));
+    body = response.ok ? "Everyone can see you're on it." : result.error || body;
+  } catch { /* offline */ }
+  await self.registration.showNotification(notification.title, {
+    body, tag: notification.tag || undefined, renotify: false, icon: "/icons/icon-192.png", badge: "/icons/badge-96.png",
+    data: notification.data,
+  });
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  if (event.action === "ack") {
+    event.waitUntil(acknowledge(event.notification));
+    return;
+  }
   const target = new URL(event.notification.data?.path || "/", self.location.origin).href;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

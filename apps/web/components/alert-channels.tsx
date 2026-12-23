@@ -3,8 +3,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import type { NotificationSettings } from "@/lib/types";
-import { BellIcon, MailIcon, PhoneIcon, SendIcon } from "./icons";
-import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, SuccessText, Toggle } from "./ui";
+import { BellIcon, MailIcon, PhoneIcon, RadioIcon, SendIcon } from "./icons";
+import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, Select, SuccessText, Toggle } from "./ui";
 
 // The Administrator's side of alerts: how they leave this server.
 
@@ -30,6 +30,7 @@ export function ChannelSettings() {
       <PageHeader title="Alert channels" context="How alerts leave this server. Each person picks their own alerts under My alerts." />
       <div className="grid gap-5 lg:grid-cols-2">
         <PortalAddress settings={settings} save={save} />
+        <WhoIsToldFirst settings={settings} save={save} />
         <PhoneNotifications />
         <TelegramBot settings={settings} save={save} />
         <EmailServer settings={settings} save={save} />
@@ -91,6 +92,36 @@ function PortalAddress({ settings, save }: { settings: NotificationSettings; sav
           Use the address you&apos;re on now ({here})
         </button>
       )}
+    </SettingsForm>
+  );
+}
+
+const WAITS = [0, 1, 2, 3, 5, 10, 15];
+const DISTANCES = [250, 500, 1000, 2000, 5000];
+
+function WhoIsToldFirst({ settings, save }: { settings: NotificationSettings; save: Save }) {
+  const [wait, setWait] = useState(settings.escalate_after_minutes);
+  const [metres, setMetres] = useState(settings.nearby_metres);
+  return (
+    <SettingsForm title="Who is told first" icon={<RadioIcon size={18} />}
+                  onSubmit={() => save({ escalate_after_minutes: wait, nearby_metres: metres })}>
+      <p className="text-sm text-haze">
+        People near the site hear about an alert first. If none of them taps &ldquo;I&apos;m on it&rdquo; in time,
+        everyone who gets that alert is told. Nearby means SentinelCore is open on the site&apos;s Wi-Fi, the
+        person&apos;s phone is close, or they&apos;re set as on duty.
+      </p>
+      <Field label="Tell everyone if nobody takes it on within">
+        <Select value={wait} onChange={(e) => setWait(Number(e.target.value))}>
+          {WAITS.map((m) => <option key={m} value={m}>{m === 0 ? "No wait: tell everyone at once" : `${m} ${m === 1 ? "minute" : "minutes"}`}</option>)}
+        </Select>
+      </Field>
+      <Field label="Nearby means within">
+        <Select value={metres} onChange={(e) => setMetres(Number(e.target.value))}>
+          {[...new Set([...DISTANCES, settings.nearby_metres])].sort((a, b) => a - b).map((m) => (
+            <option key={m} value={m}>{m >= 1000 ? `${m / 1000} km` : `${m} m`} of the site</option>
+          ))}
+        </Select>
+      </Field>
     </SettingsForm>
   );
 }

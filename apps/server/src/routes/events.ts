@@ -16,9 +16,13 @@ eventsRouter.get("/", async (req, res) => {
 
   const { rows } = await pool.query(
     `SELECT e.id, e.camera_id, c.name AS camera_name, e.type, e.label, e.confidence,
-            e.snapshot_path, e.metadata, e.occurred_at
+            e.snapshot_path, e.metadata, e.occurred_at, e.importance,
+            (r.event_id IS NOT NULL) AS alerted,
+            COALESCE(NULLIF(u.full_name, ''), u.username) AS acknowledged_by_name, r.acknowledged_at
        FROM events e
        LEFT JOIN cameras c ON c.id = e.camera_id
+       LEFT JOIN alert_routes r ON r.event_id = e.id
+       LEFT JOIN users u ON u.id = r.acknowledged_by
       WHERE ($2::uuid IS NULL OR e.camera_id = $2)
         AND ($5::uuid[] IS NULL OR e.camera_id = ANY($5))
         AND ($3::timestamptz IS NULL OR e.occurred_at >= $3)

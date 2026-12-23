@@ -12,20 +12,22 @@ export type NewEvent = {
   metadata?: Record<string, unknown>;
   /** The frame the event was detected in. */
   snapshot?: Buffer | null;
+  /** Urgent events reach people even outside their waking hours. */
+  importance?: "normal" | "urgent";
 };
 
 /** Stores an event and pushes it to connected dashboards. */
 export async function recordEvent(event: NewEvent) {
   const { rows } = await pool.query(
     `WITH inserted AS (
-       INSERT INTO events (camera_id, type, label, confidence, metadata)
-       VALUES ($1, $2, $3, $4, $5)
+       INSERT INTO events (camera_id, type, label, confidence, metadata, importance)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *
      )
      SELECT i.id, i.camera_id, c.name AS camera_name, i.type, i.label, i.confidence, i.snapshot_path,
-            i.metadata, i.occurred_at
+            i.metadata, i.occurred_at, i.importance
        FROM inserted i LEFT JOIN cameras c ON c.id = i.camera_id`,
-    [event.camera_id, event.type, event.label ?? null, event.confidence ?? null, event.metadata ?? {}],
+    [event.camera_id, event.type, event.label ?? null, event.confidence ?? null, event.metadata ?? {}, event.importance ?? "normal"],
   );
   const stored = rows[0];
   if (event.snapshot) {
