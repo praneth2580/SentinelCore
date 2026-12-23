@@ -22,6 +22,8 @@ import { dashboardRouter } from "./routes/dashboard.js";
 import { camerasRouter } from "./routes/cameras.js";
 import { eventSnapshotByToken, eventsRouter } from "./routes/events.js";
 import { healthRouter } from "./routes/health.js";
+import { currentAiStatus, publicAiStatus } from "./ai-status.js";
+import { discoveryRouter } from "./routes/discovery.js";
 import { internalRouter } from "./routes/internal.js";
 import { mapRouter } from "./routes/map.js";
 import { mediamtxAuthRouter } from "./routes/mediamtx-auth.js";
@@ -52,7 +54,17 @@ api.use(requireAuth);
 api.get("/permissions", (_req, res) => {
   res.json(PERMISSIONS);
 });
+// Which AI features this computer can run. Administrators also see the hardware.
+api.get("/ai/status", (req, res) => {
+  if (!req.user!.is_administrator) {
+    res.json(publicAiStatus());
+    return;
+  }
+  const current = currentAiStatus();
+  res.json({ running: current !== null, ...(current ? { ...current.status, reported_at: current.reported_at } : { features: [] }) });
+});
 api.use("/dashboard", dashboardRouter);
+api.use("/cameras/discover", requirePermission("cameras.manage"), discoveryRouter);
 api.use("/cameras", camerasRouter);
 api.use("/events", requirePermission("events.view"), eventsRouter);
 api.use("/map", mapRouter);

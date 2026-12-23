@@ -51,6 +51,7 @@ services:
       SNAPSHOT_DIR: /app/data/snapshots
       SNAPSHOT_RETENTION_DAYS: ${SNAPSHOT_RETENTION_DAYS:-30}
       RECORDINGS_DIR: /recordings
+      HOST_ADDRESSES: ${MEDIA_HOSTS:-}
       UPDATER_URL: http://updater:8080
       UPDATER_TOKEN: ${UPDATER_TOKEN}
       TZ: ${TZ:-UTC}

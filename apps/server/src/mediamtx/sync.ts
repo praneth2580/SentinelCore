@@ -3,7 +3,7 @@ import { pool } from "../db.js";
 import { recordEvent } from "../events.js";
 import { broadcast } from "../realtime.js";
 import {
-  addPath, deletePath, desiredPathConfig, listActivePaths, listPathConfigs, MediaMtxError, replacePath,
+  addPath, deletePath, desiredPathConfig, listActivePaths, listPathConfigs, MediaMtxError, pathNeedsUpdate, replacePath,
 } from "./client.js";
 
 // Keeps MediaMTX's path list matching the cameras table, and cameras.status matching
@@ -29,6 +29,8 @@ let running = false;
 let rerunRequested = false;
 let lastErrorMessage = "";
 const lastCameraError = new Map<string, string>();
+// The full config (password included) last sent to MediaMTX for each path; see pathNeedsUpdate.
+const lastApplied = new Map<string, string>();
 
 /** Runs a sync now, or right after the current one finishes. Never throws. */
 export async function syncCameras(): Promise<void> {
@@ -67,13 +69,17 @@ async function runSync(): Promise<void> {
     try {
       if (!current) {
         await addPath(camera.stream_path, desired);
+        lastApplied.set(camera.stream_path, JSON.stringify(desired));
         justAdded.add(camera.stream_path);
         console.log(`MediaMTX: added path ${camera.stream_path}`);
-      } else if (current.source !== desired.source || current.record !== desired.record
-                 || current.sourceOnDemand !== desired.sourceOnDemand) {
+      } else if (pathNeedsUpdate(current, desired, lastApplied.get(camera.stream_path))) {
         await replacePath(camera.stream_path, desired);
+        lastApplied.set(camera.stream_path, JSON.stringify(desired));
         justAdded.add(camera.stream_path);
         console.log(`MediaMTX: updated path ${camera.stream_path}`);
+      } else if (!lastApplied.has(camera.stream_path)) {
+        // Already right after a restart of this server: remember it as sent.
+        lastApplied.set(camera.stream_path, JSON.stringify(desired));
       }
       lastCameraError.delete(camera.stream_path);
     } catch (err) {
@@ -90,6 +96,7 @@ async function runSync(): Promise<void> {
   for (const name of existing.keys()) {
     if (!wanted.has(name) && !isReservedPath(name)) {
       await deletePath(name);
+      lastApplied.delete(name);
       console.log(`MediaMTX: removed path ${name}`);
     }
   }

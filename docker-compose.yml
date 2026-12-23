@@ -61,6 +61,8 @@ services:
       SNAPSHOT_DIR: /app/data/snapshots
       SNAPSHOT_RETENTION_DAYS: ${SNAPSHOT_RETENTION_DAYS:-30}
       RECORDINGS_DIR: /recordings
+      # This computer's network addresses, so camera search knows which home network to look in.
+      HOST_ADDRESSES: ${MEDIA_HOSTS:-}
     volumes:
       # Pictures saved with events.
       - snapshots:/app/data/snapshots

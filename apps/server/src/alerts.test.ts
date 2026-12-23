@@ -90,6 +90,8 @@ test("messages say what happened, where and when, in the user's time zone", () =
   assert.equal(message.link, `https://tower.example.ts.net${message.path}`);
   assert.equal(composeMessage({ ...event, type: "camera_offline" }, "UTC", null).title, "Front gate went offline");
   assert.equal(composeMessage(event, "UTC", null).link, null);
+  assert.equal(composeMessage({ ...event, label: "3 people" }, "UTC", null).title, "3 people at Front gate");
+  assert.equal(composeMessage({ ...event, label: "<b>x</b>" }, "UTC", null).title, "Person at Front gate");
 });
 
 test("preference input is checked", () => {

@@ -20,7 +20,8 @@ export function composeMessage(event: EventForMessage, timeZone: string, portalU
   let body: string;
   switch (event.type) {
     case "person":
-      title = `Person at ${camera}`;
+      // The AI engine labels a group "3 people" when it can count who is in view.
+      title = `${event.label && /^\d+ people$/.test(event.label) ? event.label : "Person"} at ${camera}`;
       body = `Seen at ${time}.`;
       break;
     case "motion":

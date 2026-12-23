@@ -207,6 +207,37 @@ export type Dashboard = {
   };
 };
 
+// ---- finding cameras on the network ----
+
+export type FoundCamera = {
+  host: string;
+  name: string;
+  kind: "onvif" | "ipwebcam" | "rtsp";
+  onvif_port: number | null;
+  rtsp_ports: number[];
+  http_port: number | null;
+  server: string | null;
+  /** The name it was added under, if it's already one of the cameras. */
+  added_as: string | null;
+};
+export type DiscoveryResult = { searched: string[]; cameras: FoundCamera[] };
+
+// ---- what the AI engine's computer can do ----
+
+export type AiFeatureStatus = "on" | "limited" | "off" | "setup";
+export type AiFeature = { key: string; status: AiFeatureStatus; reason: string };
+export type AiStatus = {
+  running: boolean;
+  features: AiFeature[];
+  // Administrators only:
+  hardware?: { cpus: number; memory_gb: number | null; accelerator: string | null };
+  model?: string | null;
+  seconds_per_check?: number | null;
+  cameras?: number;
+  interval?: number;
+  reported_at?: string;
+};
+
 // ---- system and updates ----
 
 export type UpdateStepState = "pending" | "running" | "done" | "failed" | "skipped";

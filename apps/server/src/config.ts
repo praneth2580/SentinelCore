@@ -49,6 +49,10 @@ export const config = {
 
   // MediaMTX's recordings folder, read-only, for disk usage on the dashboard. Optional.
   recordingsDir: process.env.RECORDINGS_DIR ? path.resolve(process.env.RECORDINGS_DIR) : null,
+
+  // This computer's addresses on its networks (the installer records them), so camera search
+  // knows which home network to look in. Comma-separated; optional.
+  hostAddresses: (process.env.HOST_ADDRESSES ?? "").split(",").map((a) => a.trim()).filter(Boolean),
 };
 
 // Username MediaMTX sees for internal clients (AI engine, backend), with internalApiToken as password.

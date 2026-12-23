@@ -1,5 +1,6 @@
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  /** A machine-readable reason, when the backend gives one. */
+  constructor(readonly status: number, message: string, readonly reason?: string) {
     super(message);
   }
 }
@@ -21,8 +22,8 @@ export async function api<T = void>(path: string, { method = "GET", body }: Opti
     window.location.assign(`/login?next=${next}`);
   }
   if (!response.ok) {
-    const data = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(response.status, data.error ?? `Request failed (${response.status})`);
+    const data = (await response.json().catch(() => ({}))) as { error?: string; reason?: string };
+    throw new ApiError(response.status, data.error ?? `Request failed (${response.status})`, data.reason);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;

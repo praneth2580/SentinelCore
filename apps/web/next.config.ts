@@ -35,6 +35,9 @@ const nextConfig: NextConfig = {
       { source: "/api/:path*", destination: `${apiUrl}/api/:path*` },
       { source: "/media/:path*/", destination: `${mediamtxUrl}/:path*/` },
       { source: "/media/:path*", destination: `${mediamtxUrl}/:path*` },
+      // After the player starts a session, MediaMTX gives its address as /<camera>/whep/<session>,
+      // from its own root rather than under /media; the player's follow-up requests go there.
+      { source: "/:camera/whep/:session", destination: `${mediamtxUrl}/:camera/whep/:session` },
     ];
   },
 };

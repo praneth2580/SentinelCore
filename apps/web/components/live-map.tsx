@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CloseIcon, MapIcon, PersonIcon } from "@/components/icons";
+import { feature, useAiStatus } from "@/components/ai-capabilities";
 import { Button, Card, ErrorText, Field, IconButton, Input, Notice, PageHeader, SuccessText } from "@/components/ui";
 import { api } from "@/lib/api";
 import { can, useAuth } from "@/lib/auth";
@@ -208,6 +209,7 @@ export default function LiveMap() {
         context={<span className="tabular">{tracks.length === 0 ? "Nobody on the map right now" : `${tracks.length} ${tracks.length === 1 ? "person" : "people"} on the map right now`}</span>}
         actions={isOperator && data && !settingsOpen && <Button onClick={() => setSettingsOpen(true)}>Map settings</Button>}
       />
+      {data?.settings && <AiNotice />}
       {data && !data.settings && !isOperator && (
         <div className="mb-4"><Notice tone="warn">The map isn&apos;t set up yet. Ask an Administrator to place your site on it.</Notice></div>
       )}
@@ -260,4 +262,15 @@ export default function LiveMap() {
       </div>
     </>
   );
+}
+
+/** Why nobody can appear on the map, when this computer can't follow people right now. */
+function AiNotice() {
+  const status = useAiStatus();
+  if (!status) return null;
+  let text: string | null = null;
+  if (!status.running) text = "The AI engine isn't running, so nobody appears on the map until it starts.";
+  else if (feature(status, "tracking")?.status === "off") text = `The live map is off. ${feature(status, "tracking")!.reason}`;
+  else if (feature(status, "person_detection")?.status === "off") text = `The live map is off. ${feature(status, "person_detection")!.reason}`;
+  return text ? <div className="mb-4"><Notice tone="warn">{text}</Notice></div> : null;
 }

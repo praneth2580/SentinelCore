@@ -16,6 +16,7 @@ export type PathConfig = {
   sourceOnDemand: boolean;
   record: boolean;
   recordDeleteAfter: string;
+  rtspTransport: "automatic" | "tcp";
 };
 
 export type CameraSource = { stream_path: string; source_url: string; record: boolean };
@@ -27,7 +28,27 @@ export function desiredPathConfig(camera: CameraSource): PathConfig {
     sourceOnDemand: false,
     record: camera.record,
     recordDeleteAfter: `${config.recordingRetentionDays * 24}h`,
+    // TCP for RTSP cameras: over Wi-Fi, UDP loses packets and the picture breaks up.
+    rtspTransport: camera.source_url.startsWith("rtsp://") ? "tcp" : "automatic",
   };
+}
+
+/** A source address without its user name and password. */
+export function withoutCredentials(url: string): string {
+  return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, "$1");
+}
+
+/**
+ * Whether MediaMTX's copy of a path must be replaced. MediaMTX hides passwords when it reports its
+ * settings ("rtsp://<hidden>@..."), so addresses are compared without them, and a password change
+ * is caught by comparing with `lastApplied`: what this server last sent for the path, if anything
+ * since it started.
+ */
+export function pathNeedsUpdate(current: PathConfig, desired: PathConfig, lastApplied?: string): boolean {
+  if (withoutCredentials(current.source) !== withoutCredentials(desired.source)
+      || current.record !== desired.record || current.sourceOnDemand !== desired.sourceOnDemand
+      || current.rtspTransport !== desired.rtspTransport) return true;
+  return lastApplied !== undefined && lastApplied !== JSON.stringify(desired);
 }
 
 async function request(baseUrl: string, path: string, init: RequestInit = {}): Promise<Response> {

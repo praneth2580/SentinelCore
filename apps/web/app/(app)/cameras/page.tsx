@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { AddCamera } from "@/components/add-camera";
 import { CameraIcon, CloseIcon, EditIcon, PinIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import {
   Badge, Button, Card, EmptyState, ErrorText, Field, IconButton, Input, PageHeader, StatusDot, Toggle,
@@ -10,62 +11,6 @@ import { api } from "@/lib/api";
 import { can, Gate, useAuth } from "@/lib/auth";
 import { useSocketEvent } from "@/lib/socket";
 import type { Camera, CameraStatus } from "@/lib/types";
-
-function slugify(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
-}
-
-function AddCameraForm({ onAdded, onCancel }: { onAdded: () => void; onCancel: () => void }) {
-  const [name, setName] = useState("");
-  const [path, setPath] = useState("");
-  const [pathEdited, setPathEdited] = useState(false);
-  const [source, setSource] = useState("");
-  const [record, setRecord] = useState(true);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await api("/cameras", { method: "POST", body: { name, stream_path: path, source_url: source, record } });
-      onAdded();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card title="Add a camera" actions={<IconButton label="Close" onClick={onCancel}><CloseIcon size={18} /></IconButton>} className="mb-5 animate-sheet">
-      <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
-        <Field label="Name" hint="What people will see, e.g. Front gate">
-          <Input value={name} required placeholder="Front gate" autoFocus
-                 onChange={(e) => { setName(e.target.value); if (!pathEdited) setPath(slugify(e.target.value)); }} />
-        </Field>
-        <Field label="Stream name" hint="Lowercase letters, digits and dashes. Can't be changed later.">
-          <Input value={path} required pattern="[a-z0-9][a-z0-9-]*" placeholder="front-gate"
-                 onChange={(e) => { setPath(e.target.value); setPathEdited(true); }} />
-        </Field>
-        <Field label="Camera address" className="md:col-span-2"
-               hint='The RTSP address from the camera, e.g. rtsp://user:password@192.168.1.10:554/stream1. Use "publisher" to push a stream in with FFmpeg.'>
-          <Input value={source} required placeholder="rtsp://user:password@192.168.1.10:554/stream1"
-                 onChange={(e) => setSource(e.target.value)} autoComplete="off" spellCheck={false} />
-        </Field>
-        <div className="flex flex-wrap items-center gap-4 md:col-span-2">
-          <Toggle label="Record continuously" checked={record} onChange={setRecord} />
-          <div className="ml-auto flex gap-2">
-            <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={busy}>{busy ? "Adding camera" : "Add camera"}</Button>
-          </div>
-        </div>
-        <ErrorText>{error}</ErrorText>
-      </form>
-    </Card>
-  );
-}
 
 function Thumbnail({ camera }: { camera: Camera }) {
   const [failed, setFailed] = useState(false);
@@ -213,7 +158,7 @@ function CamerasManager() {
           <Button variant="primary" onClick={() => setAdding(true)}><PlusIcon size={17} />Add camera</Button>
         )}
       />
-      {adding && <AddCameraForm onAdded={() => { setAdding(false); load(); }} onCancel={() => setAdding(false)} />}
+      {adding && <AddCamera onAdded={() => { setAdding(false); load(); }} onCancel={() => setAdding(false)} />}
       <ErrorText>{error}</ErrorText>
       {cameras?.length === 0 && !adding && (
         <EmptyState icon={<CameraIcon size={32} />} title="No cameras yet"

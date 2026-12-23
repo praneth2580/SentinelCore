@@ -81,6 +81,11 @@ class BackendClient:
                                      headers={"Content-Type": "image/jpeg"})
         response.raise_for_status()
 
+    def post_status(self, status: dict[str, Any]) -> None:
+        """What this computer can do and which features are on; the portal shows it."""
+        response = self._client.post("/internal/status", json=status, timeout=5.0)
+        response.raise_for_status()
+
     def post_tracks(self, tracks: list[dict[str, Any]]) -> None:
         response = self._client.post("/internal/tracks", json={"tracks": tracks}, timeout=2.0)
         response.raise_for_status()

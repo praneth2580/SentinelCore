@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { AiCapabilitiesCard } from "@/components/ai-capabilities";
 import { Badge, Button, Card, ErrorText, PageHeader, Toggle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -164,6 +165,7 @@ export default function SystemPage() {
     <main className="max-w-4xl">
       <PageHeader title="System" context={versionText} />
       <ErrorText>{error}</ErrorText>
+      {!updating && <div className="mb-5"><AiCapabilitiesCard /></div>}
       {!status ? (
         <p className="text-sm text-haze">Loading…</p>
       ) : !status.managed ? (

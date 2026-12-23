@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
+import { parseAiStatus, setAiStatus } from "../ai-status.js";
 import { config } from "../config.js";
 import { pool } from "../db.js";
 import { decodeSnapshot } from "../event-snapshots.js";
@@ -83,6 +84,17 @@ internalRouter.post("/tracks", (req, res) => {
   broadcastEach("tracks:update", (user) => (can(user, "map.view")
     ? { at, tracks: clean.filter((t) => t.camera_ids.some((c) => canSeeCamera(user, c))) }
     : null));
+  res.status(204).end();
+});
+
+/** What the engine's computer can do and which features are on; see ai-status.ts. */
+internalRouter.post("/status", (req, res) => {
+  const status = parseAiStatus(req.body);
+  if (!status) {
+    res.status(400).json({ error: "send {hardware, model, seconds_per_check, cameras, interval, features}" });
+    return;
+  }
+  setAiStatus(status);
   res.status(204).end();
 });
 

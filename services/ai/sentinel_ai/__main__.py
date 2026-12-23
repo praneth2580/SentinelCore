@@ -1,8 +1,10 @@
 import logging
 import signal
 import threading
+from dataclasses import replace
 
 from .backend import BackendClient
+from .capacity import Planner, benchmark, parallel_runs, probe_hardware
 from .config import Config
 from .detectors import load_person_detector
 from .fusion import Fusion
@@ -14,10 +16,22 @@ log = logging.getLogger("sentinel_ai")
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # a line per request every few seconds is noise
     config = Config.from_env()
     backend = BackendClient(config)
+    hardware = probe_hardware()
     person_detector = load_person_detector(config.models_dir / config.person_model,
-                                           config.person_confidence, config.onnx_threads)
+                                           config.person_confidence, config.onnx_threads, hardware.providers)
+    # Report an accelerator only when detection actually runs on it.
+    if hardware.accelerator and (person_detector is None or person_detector.provider == "CPUExecutionProvider"):
+        hardware = replace(hardware, accelerator=None, providers=("CPUExecutionProvider",))
+    parallel = parallel_runs(hardware, config.onnx_threads)
+    seconds = benchmark(person_detector.detect) if person_detector is not None else None
+    log.info("%d processor cores, %s GB memory, %s; one detection takes %s",
+             hardware.cpus, hardware.memory_gb, hardware.accelerator or "no accelerator",
+             f"{seconds * 1000:.0f} ms" if seconds else "nothing (no model)")
+    planner = Planner(parallel=parallel, preferred_interval=config.detection_interval,
+                      model_loaded=person_detector is not None, benchmark_seconds=seconds)
     fusion = Fusion(backend)
     fusion.start()
     workers: dict[str, CameraWorker] = {}
@@ -44,8 +58,25 @@ def main() -> None:
                 del workers[camera_id]
         for camera_id, camera in cameras.items():
             if camera_id not in workers:
-                workers[camera_id] = CameraWorker(camera, config, backend, person_detector, fusion)
+                workers[camera_id] = CameraWorker(camera, config, backend, person_detector, fusion, planner)
                 workers[camera_id].start()
+
+        map_ready = origin is not None and any(c.image_points and c.map_points for c in cameras.values())
+        plan, changed = planner.update(len(cameras), map_ready)
+        if changed:
+            log.info("checking each camera every %.1f s; %s", plan.interval,
+                     ", ".join(f"{f.key} {f.status}" for f in plan.features))
+        try:
+            backend.post_status({
+                "hardware": hardware.as_dict(),
+                "model": config.person_model if person_detector is not None else None,
+                "seconds_per_check": round(plan.seconds_per_check, 4) if plan.seconds_per_check else None,
+                "cameras": plan.cameras,
+                "interval": plan.interval,
+                "features": [f.as_dict() for f in plan.features],
+            })
+        except Exception as exc:
+            log.warning("cannot report status: %s", exc)
 
         stop.wait(config.camera_refresh_interval)
 

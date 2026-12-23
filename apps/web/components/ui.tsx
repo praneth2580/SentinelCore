@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes } from "react";
 
 // ---- buttons ----
 
@@ -50,7 +50,7 @@ const FIELD = `h-9 rounded-md border border-bezel bg-night px-3 text-base text-p
                transition-colors outline-none hover:border-bezel-strong focus:border-sodium
                focus-visible:outline-none disabled:opacity-50`;
 
-export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input className={`${FIELD} ${className}`} {...props} />;
 }
 

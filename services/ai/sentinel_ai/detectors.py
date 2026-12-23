@@ -106,13 +106,20 @@ class PersonDetector:
     PERSON_CLASS = 0  # COCO
 
     def __init__(self, model_path: Path, confidence: float = 0.45, nms_threshold: float = 0.45,
-                 threads: int = 2) -> None:
+                 threads: int = 2, providers: tuple[str, ...] = ("CPUExecutionProvider",)) -> None:
         import onnxruntime as ort
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         options.inter_op_num_threads = 1
-        self._session = ort.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
+        try:
+            self._session = ort.InferenceSession(str(model_path), options, providers=list(providers))
+        except Exception as exc:  # an accelerator listed but not usable (driver missing, etc.)
+            if providers == ("CPUExecutionProvider",):
+                raise
+            log.warning("could not use %s (%s); using the processor", providers[0], exc)
+            self._session = ort.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
+        self.provider = self._session.get_providers()[0]
         model_input = self._session.get_inputs()[0]
         self._input_name = model_input.name
         height, width = model_input.shape[2], model_input.shape[3]
@@ -121,7 +128,7 @@ class PersonDetector:
         self._grids, self._strides = _yolox_grids(self._height, self._width)
         self._confidence = confidence
         self._nms_threshold = nms_threshold
-        log.info("person detector loaded %s (%dx%d)", model_path.name, self._width, self._height)
+        log.info("person detector loaded %s (%dx%d) on %s", model_path.name, self._width, self._height, self.provider)
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
         image, ratio = _letterbox(frame, self._height, self._width)
@@ -133,9 +140,10 @@ class PersonDetector:
         return [Detection(type="person", label="Person", confidence=score, bbox=bbox) for bbox, score in boxes]
 
 
-def load_person_detector(model_path: Path, confidence: float, threads: int) -> PersonDetector | None:
+def load_person_detector(model_path: Path, confidence: float, threads: int,
+                         providers: tuple[str, ...] = ("CPUExecutionProvider",)) -> PersonDetector | None:
     if not model_path.is_file():
         log.warning("no person model at %s; person detection and the live map are off "
                     "(run scripts/download-models.sh)", model_path)
         return None
-    return PersonDetector(model_path, confidence=confidence, threads=threads)
+    return PersonDetector(model_path, confidence=confidence, threads=threads, providers=providers)

@@ -1,12 +1,15 @@
 """One worker thread per camera: sample frames, run detectors, report events and map sightings."""
 
 import logging
+import os
 import threading
 import time
 
 import cv2
 
 from .backend import BackendClient, Camera
+from .camera_tracking import CameraTracker, TrackUpdate
+from .capacity import Planner
 from .config import Config
 from .detectors import Detection, MotionDetector, PersonDetector
 from .fusion import Fusion
@@ -15,19 +18,28 @@ from .tracking import Observation
 
 log = logging.getLogger(__name__)
 
+# Read streams from MediaMTX over TCP: with UDP, a lost packet becomes a broken frame.
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
+
 SNAPSHOT_MAX_WIDTH = 1280
+# While following people, a "person" event means someone new appeared; at most one per camera
+# this often, so a group arriving one by one doesn't become a burst of events.
+NEW_PERSON_MIN_GAP = 10.0
 
 
 class CameraWorker(threading.Thread):
     def __init__(self, camera: Camera, config: Config, backend: BackendClient,
-                 person_detector: PersonDetector | None, fusion: Fusion) -> None:
+                 person_detector: PersonDetector | None, fusion: Fusion, planner: Planner) -> None:
         super().__init__(name=f"camera-{camera.stream_path}", daemon=True)
         self.camera = camera
         self._config = config
         self._backend = backend
         self._person_detector = person_detector
         self._fusion = fusion
+        self._planner = planner
         self._motion = MotionDetector()
+        self._tracker = CameraTracker()
+        self._pending_ids: set[str] = set()  # people who appeared and haven't been reported yet
         self._stop_event = threading.Event()
         self._last_event_at: dict[str, float] = {}
         self._last_snapshot_at = 0.0
@@ -61,11 +73,14 @@ class CameraWorker(threading.Thread):
             now = time.monotonic()
             if now < next_sample:
                 continue
-            next_sample = now + self._config.detection_interval
+            # The planner sets how often this computer can check each camera without falling behind.
+            next_sample = now + self._planner.interval
             ok, frame = capture.retrieve()
             if not ok:
                 continue
+            started = time.perf_counter()
             self._analyse(frame, now)
+            self._planner.record(time.perf_counter() - started)
 
     def _analyse(self, frame, now: float) -> None:
         for detection in self._motion.detect(frame):
@@ -73,9 +88,16 @@ class CameraWorker(threading.Thread):
 
         if self._person_detector is not None:
             people = self._person_detector.detect(frame)
-            if people:
-                self._report(max(people, key=lambda d: d.confidence), now, frame, boxes=people)
-            self._submit_to_map(people)
+            if self._planner.is_on("tracking"):
+                update = self._tracker.update(people, now, self._planner.interval)
+                self._report_new_people(update, now, frame, people)
+                self._submit_to_map(people)
+            else:
+                # Too slow to follow people here: an event whenever someone is seen, at most
+                # once per cooldown.
+                self._tracker.reset()
+                if people:
+                    self._report(max(people, key=lambda d: d.confidence), now, frame, boxes=people)
 
         if now - self._last_snapshot_at >= self._config.snapshot_interval:
             self._last_snapshot_at = now
@@ -109,6 +131,27 @@ class CameraWorker(threading.Thread):
                 observations.append(Observation(x=point[0], y=point[1], camera_id=self.camera.id,
                                                 confidence=person.confidence))
         self._fusion.submit(self.camera.id, observations)
+
+    def _report_new_people(self, update: TrackUpdate, now: float, frame, people: list[Detection]) -> None:
+        """One event when someone new appears, saying how many people are in view."""
+        self._pending_ids |= {t.id for t in update.new}
+        # Only people still in view count: someone who appeared and left, or a brief false
+        # detection, is not worth an event on its own.
+        self._pending_ids &= {t.id for t in update.confirmed}
+        if not self._pending_ids or now - self._last_event_at.get("person", -1e9) < NEW_PERSON_MIN_GAP:
+            return
+        self._pending_ids = set()
+        self._last_event_at["person"] = now
+        count = len(update.confirmed)
+        jpeg = encode_snapshot(frame, people)
+        try:
+            self._backend.post_event(self.camera.id, "person", "Person" if count == 1 else f"{count} people",
+                                     max(t.confidence for t in update.confirmed),
+                                     {"people": count, "track_ids": [t.id for t in update.confirmed]},
+                                     snapshot_jpeg=jpeg)
+            log.info("%s: %d %s in view", self.camera.name, count, "person" if count == 1 else "people")
+        except Exception:
+            log.exception("failed to report event for %s", self.camera.name)
 
     def _upload_snapshot(self, frame) -> None:
         jpeg = encode_snapshot(frame)
