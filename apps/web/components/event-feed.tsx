@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { capitalise, looksOf } from "@/lib/appearance";
 import { SnapshotThumb } from "./event-snapshot";
 import { eventDisplay, formatDay, formatTime } from "@/lib/event-display";
 import { useSocketConnected, useSocketEvent } from "@/lib/socket";
@@ -109,6 +110,9 @@ export function EventFeed() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-phosphor">{title}</div>
                     {event.camera_name && <div className="truncate text-xs text-haze">{event.camera_name}</div>}
+                    {looksOf(event.metadata).map((look, i) => (
+                      <div key={i} className="text-xs text-haze-dim">{capitalise(look)}</div>
+                    ))}
                     <AlertTaker event={event} onTaken={(by) => update(event.id, { acknowledged_by_name: by })} />
                   </div>
                   <SnapshotThumb event={event} />

@@ -1,6 +1,7 @@
 export type Permission =
   | "live.view" | "events.view" | "map.view" | "recordings.view"
-  | "cameras.manage" | "cameras.calibrate" | "map.manage" | "audit.view";
+  | "cameras.manage" | "cameras.calibrate" | "map.manage" | "audit.view"
+  | "people.search" | "faces.build";
 
 export type PermissionInfo = { key: Permission; label: string; group: string };
 
@@ -83,6 +84,7 @@ export type SentinelEvent = {
   confidence: number | null;
   snapshot_path?: string | null;
   occurred_at: string;
+  metadata?: Record<string, unknown>;
   importance?: "normal" | "urgent";
   // Someone was alerted about it, and who said "I'm on it".
   alerted?: boolean;
@@ -301,4 +303,64 @@ export type SystemStatus = {
   job?: UpdateJob | null;
   history?: { id: string; from: string; to: string; state: UpdateJobState; source: string; error?: string; started_at: string; finished_at?: string }[];
   backups?: { name: string; size: number; at: string }[];
+};
+
+/** What one camera saw of one person: clothing colours, bags and (on mapped cameras) height. */
+export type Sighting = {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  first_seen: string;
+  last_seen: string;
+  top: string | null;
+  bottom: string | null;
+  items: string[];
+  height_min_cm: number | null;
+  height_max_cm: number | null;
+  build: string | null;
+  colourless: boolean;
+  has_photo: boolean;
+  description: string;
+};
+
+export type MemorySettings = { appearance: boolean; retention_days: number };
+
+export type SightingSearch = { sightings: Sighting[]; settings: MemorySettings; colours: string[]; items: string[] };
+
+export type FaceFrame = {
+  name: string;
+  at: string;
+  quality: number;
+  width_px: number;
+  usable: boolean;
+  image_width: number | null;
+  image_height: number | null;
+};
+
+export type FaceSheetStatus = "queued" | "running" | "done" | "failed";
+
+export type FaceSheet = {
+  id: string;
+  created_at: string;
+  created_by: string | null;
+  created_by_name: string | null;
+  created_by_full_name: string | null;
+  camera_id: string;
+  camera_name: string;
+  event_id: string | null;
+  at: string;
+  box: [number, number, number, number];
+  clip_start: string;
+  clip_seconds: number;
+  status: FaceSheetStatus;
+  stage: "clip" | "people" | "faces" | "combining" | null;
+  progress_done: number;
+  progress_total: number;
+  reason: string | null;
+  frames: FaceFrame[];
+  combined_count: number;
+  stats: Record<string, number>;
+  kept: boolean;
+  finished_at: string | null;
+  waiting_before: number;
 };

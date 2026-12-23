@@ -10,6 +10,8 @@ export const FEATURE_LABELS: Record<string, string> = {
   person_detection: "Person detection",
   tracking: "Following people",
   live_map: "Live map",
+  appearance: "What people wore",
+  face_builder: "Face images",
 };
 
 const STATUS_BADGE: Record<AiFeatureStatus, { tone: "signal" | "sodium" | "neutral"; label: string }> = {

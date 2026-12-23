@@ -70,6 +70,11 @@ class GroundProjector:
         projected = self._project_many(src)
         self.error_metres = float(np.mean(np.linalg.norm(projected - dst, axis=1)))
 
+    @property
+    def homography(self) -> np.ndarray:
+        """Normalized picture point to metres on the ground."""
+        return self._h
+
     def _project_many(self, points: np.ndarray) -> np.ndarray:
         homogeneous = np.hstack([points, np.ones((len(points), 1))]) @ self._h.T
         return homogeneous[:, :2] / homogeneous[:, 2:3]

@@ -88,6 +88,39 @@ class BackendClient:
         response = self._client.post("/internal/status", json=status, timeout=5.0)
         response.raise_for_status()
 
+    def get_settings(self) -> dict[str, Any]:
+        """The Administrator's switches that change what the engine does."""
+        response = self._client.get("/internal/settings")
+        response.raise_for_status()
+        return response.json()
+
+    def post_sighting(self, sighting: dict[str, Any]) -> None:
+        response = self._client.post("/internal/sightings", json=sighting, timeout=10.0)
+        response.raise_for_status()
+
+    def next_face_job(self) -> dict[str, Any] | None:
+        response = self._client.get("/internal/face-jobs/next")
+        response.raise_for_status()
+        return response.json() if response.status_code == 200 else None
+
+    def face_job_clip(self, job_id: str, target) -> int:
+        """Saves the job's recorded clip to an open file; returns the HTTP status."""
+        with self._client.stream("GET", f"/internal/face-jobs/{job_id}/clip", timeout=120.0) as response:
+            if response.status_code != 200:
+                return response.status_code
+            for chunk in response.iter_bytes(1 << 16):
+                target.write(chunk)
+        return 200
+
+    def face_job_progress(self, job_id: str, stage: str, done: int, total: int) -> None:
+        response = self._client.post(f"/internal/face-jobs/{job_id}/progress",
+                                     json={"stage": stage, "done": done, "total": total}, timeout=5.0)
+        response.raise_for_status()
+
+    def face_job_result(self, job_id: str, result: dict[str, Any]) -> None:
+        response = self._client.post(f"/internal/face-jobs/{job_id}/result", json=result, timeout=60.0)
+        response.raise_for_status()
+
     def post_live(self, cameras: list[dict[str, Any]]) -> None:
         """Who each camera sees right now, for boxes over live video. Not stored."""
         response = self._client.post("/internal/live", json={"cameras": cameras}, timeout=2.0)

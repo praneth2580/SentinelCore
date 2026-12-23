@@ -172,12 +172,21 @@ def _rate_text(rate: float) -> str:
     return f"every {round(1 / rate, 1):g} seconds"
 
 
+# Frames one face image looks at (see faces.py), for the time estimate.
+FACE_FRAMES = 160
+
+
+def _duration_text(seconds: float) -> str:
+    return f"{max(5, round(seconds / 5) * 5):.0f} seconds" if seconds < 90 else f"{round(seconds / 60):.0f} minutes"
+
+
 def _cameras_text(cameras: int) -> str:
     return "1 camera" if cameras == 1 else f"{cameras} cameras"
 
 
 def make_plan(*, cameras: int, seconds_per_check: float | None, parallel: float, preferred_interval: float,
-              model_loaded: bool, map_ready: bool, previous: "Plan | None" = None) -> Plan:
+              model_loaded: bool, map_ready: bool, previous: "Plan | None" = None,
+              face_model_loaded: bool = False, appearance_enabled: bool = True) -> Plan:
     """Check rate and feature states for this many cameras at this speed. Pure: see test_capacity.py."""
     interval = preferred_interval
     if model_loaded and seconds_per_check and cameras > 0:
@@ -228,6 +237,26 @@ def make_plan(*, cameras: int, seconds_per_check: float | None, parallel: float,
     else:
         features.append(Feature("live_map", tracking.status, "People seen by placed cameras appear on the map."))
 
+    if not appearance_enabled:
+        features.append(Feature("appearance", "off", "Switched off by the Administrator."))
+    elif tracking.status == "off":
+        features.append(Feature("appearance", "off", "Noting what people wore needs following people, which is off."))
+    else:
+        features.append(Feature("appearance", tracking.status,
+                                "Clothing colours and carried bags are noted for each person; heights on cameras "
+                                "placed on the map."))
+
+    if not model_loaded:
+        features.append(Feature("face_builder", "off", "Needs person detection."))
+    elif not face_model_loaded:
+        features.append(Feature("face_builder", "setup",
+                                "The face model isn't installed: run scripts/download-models.sh face, then restart "
+                                "the AI engine."))
+    else:
+        estimate = (seconds_per_check or 0.1) * FACE_FRAMES * 1.5 + 5
+        features.append(Feature("face_builder", "on",
+                                f"A face image takes about {_duration_text(estimate)} on this computer."))
+
     return Plan(interval=interval, cameras=cameras, seconds_per_check=seconds_per_check, features=tuple(features))
 
 
@@ -235,7 +264,8 @@ class Planner:
     """Keeps a running measure of how long checks take and the current plan. Thread-safe."""
 
     def __init__(self, *, parallel: int, preferred_interval: float, model_loaded: bool,
-                 benchmark_seconds: float | None, cpus: int | None = None, accelerated: bool = False) -> None:
+                 benchmark_seconds: float | None, cpus: int | None = None, accelerated: bool = False,
+                 face_model_loaded: bool = False) -> None:
         self._lock = threading.Lock()
         self._parallel = parallel
         self._cpus = cpus
@@ -243,6 +273,8 @@ class Planner:
         self._decode: dict[str, float] = {}  # processor cores each camera's decoding uses
         self._preferred = preferred_interval
         self._model_loaded = model_loaded
+        self._face_model_loaded = face_model_loaded
+        self.appearance_enabled = True
         self._seconds = benchmark_seconds
         self._plan = make_plan(cameras=0, seconds_per_check=benchmark_seconds, parallel=parallel,
                                preferred_interval=preferred_interval, model_loaded=model_loaded, map_ready=False)
@@ -291,7 +323,8 @@ class Planner:
             seconds = self._seconds
         plan = make_plan(cameras=cameras, seconds_per_check=seconds, parallel=self.effective_parallel(),
                          preferred_interval=self._preferred, model_loaded=self._model_loaded,
-                         map_ready=map_ready, previous=self._plan)
+                         map_ready=map_ready, previous=self._plan, face_model_loaded=self._face_model_loaded,
+                         appearance_enabled=self.appearance_enabled)
         changed = (plan.interval != self._plan.interval
                    or [(f.key, f.status) for f in plan.features] != [(f.key, f.status) for f in self._plan.features])
         self._plan = plan

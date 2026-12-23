@@ -76,9 +76,23 @@ def decode_yolox(raw: np.ndarray, grids: np.ndarray, strides: np.ndarray, ratio:
                  frame_shape: tuple[int, int], class_id: int, confidence: float,
                  nms_threshold: float) -> list[tuple[tuple[float, float, float, float], float]]:
     """Turns one image's raw YOLOX output (N, 5 + classes) into normalized boxes and scores."""
+    return decode_yolox_classes(raw, grids, strides, ratio, frame_shape, {class_id: confidence},
+                                nms_threshold)[class_id]
+
+
+def decode_yolox_classes(raw: np.ndarray, grids: np.ndarray, strides: np.ndarray, ratio: float,
+                         frame_shape: tuple[int, int], thresholds: dict[int, float],
+                         nms_threshold: float) -> dict[int, list[tuple[tuple[float, float, float, float], float]]]:
+    """Boxes and scores for several classes from one raw output, each with its own threshold."""
     out = raw.astype(np.float32, copy=True)
     out[:, :2] = (out[:, :2] + grids) * strides
     out[:, 2:4] = np.exp(out[:, 2:4]) * strides
+    return {class_id: _class_boxes(out, ratio, frame_shape, class_id, confidence, nms_threshold)
+            for class_id, confidence in thresholds.items()}
+
+
+def _class_boxes(out: np.ndarray, ratio: float, frame_shape: tuple[int, int], class_id: int,
+                 confidence: float, nms_threshold: float) -> list[tuple[tuple[float, float, float, float], float]]:
     scores = out[:, 4] * out[:, 5 + class_id]
     keep = scores >= confidence
     if not np.any(keep):
@@ -95,6 +109,11 @@ def decode_yolox(raw: np.ndarray, grids: np.ndarray, strides: np.ndarray, ratio:
                 min((x + w) / frame_w, 1.0), min((y + h) / frame_h, 1.0))
         results.append((bbox, float(scores[i])))
     return results
+
+
+# Carried things the same COCO model finds, by class number (see appearance.py).
+ITEM_CLASSES = {24: "backpack", 25: "umbrella", 26: "handbag", 28: "suitcase"}
+ITEM_CONFIDENCE = 0.35
 
 
 class PersonDetector:
@@ -135,13 +154,24 @@ class PersonDetector:
         log.info("person detector loaded %s (%dx%d) on %s", model_path.name, self._width, self._height, self.provider)
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
+        return self.detect_with_items(frame, items=False)[0]
+
+    def detect_with_items(self, frame: np.ndarray, items: bool = True) -> tuple[list[Detection], list[Detection]]:
+        """People, and (from the same run of the model) bags, suitcases and umbrellas."""
         image, ratio = _letterbox(frame, self._height, self._width)
         raw = self._session.run(None, {self._input_name: image[None]})[0][0]
         if raw.shape[0] != self._grids.shape[0]:
             raise RuntimeError("model output doesn't match a raw YOLOX export; use the official YOLOX .onnx files")
-        boxes = decode_yolox(raw, self._grids, self._strides, ratio, frame.shape[:2],
-                             self.PERSON_CLASS, self._confidence, self._nms_threshold)
-        return [Detection(type="person", label="Person", confidence=score, bbox=bbox) for bbox, score in boxes]
+        thresholds = {self.PERSON_CLASS: self._confidence}
+        if items:
+            thresholds |= {class_id: ITEM_CONFIDENCE for class_id in ITEM_CLASSES}
+        found = decode_yolox_classes(raw, self._grids, self._strides, ratio, frame.shape[:2], thresholds,
+                                     self._nms_threshold)
+        people = [Detection(type="person", label="Person", confidence=score, bbox=bbox)
+                  for bbox, score in found[self.PERSON_CLASS]]
+        carried = [Detection(type="item", label=ITEM_CLASSES[class_id], confidence=score, bbox=bbox)
+                   for class_id in ITEM_CLASSES if class_id in found for bbox, score in found[class_id]]
+        return people, carried
 
 
 def load_person_detector(model_path: Path, confidence: float, threads: int,

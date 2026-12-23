@@ -8,10 +8,11 @@ from .capacity import Planner, benchmark, parallel_runs, probe_hardware
 from .frames import DecoderChoice, ffmpeg_path, vaapi_works
 from .config import Config
 from .detectors import load_person_detector
+from .faces import FaceJobs, face_model_path
 from .fusion import Fusion
 from .geo import LocalFrame
 from .live_boxes import LiveBoxes
-from .worker import CameraWorker
+from .worker import CameraWorker, Outbox
 
 log = logging.getLogger("sentinel_ai")
 
@@ -34,29 +35,37 @@ def main() -> None:
     log.info("%d processor cores, %s GB memory, detection on %s, video decoded on the %s; one detection takes %s",
              hardware.cpus, hardware.memory_gb, hardware.accelerator or "the processor", hardware.decoder,
              f"{seconds * 1000:.0f} ms" if seconds else "nothing (no model)")
+    face_model = face_model_path(config.models_dir) if person_detector is not None else None
     planner = Planner(parallel=parallel, preferred_interval=config.detection_interval,
                       model_loaded=person_detector is not None, benchmark_seconds=seconds,
-                      cpus=hardware.cpus, accelerated=hardware.accelerator is not None)
+                      cpus=hardware.cpus, accelerated=hardware.accelerator is not None,
+                      face_model_loaded=face_model is not None)
     fusion = Fusion(backend)
     fusion.start()
     live = LiveBoxes(backend)
     live.start()
+    outbox = Outbox(backend)
+    outbox.start()
     workers: dict[str, CameraWorker] = {}
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
+    if face_model is not None:
+        FaceJobs(backend, person_detector.detect, face_model, stop).start()
 
     log.info("AI engine started")
     while not stop.is_set():
         try:
             cameras = {c.id: c for c in backend.get_cameras()}
             origin = backend.get_map_origin()
+            settings = backend.get_settings()
         except Exception as exc:
             log.warning("cannot reach backend: %s", exc)
             stop.wait(10)
             continue
 
         fusion.set_frame(LocalFrame(*origin) if origin else None)
+        outbox.enabled = planner.appearance_enabled = bool(settings.get("appearance", True))
 
         # Restart workers whose camera or calibration changed; stop removed ones; start new ones.
         for camera_id, worker in list(workers.items()):
@@ -66,7 +75,7 @@ def main() -> None:
         for camera_id, camera in cameras.items():
             if camera_id not in workers:
                 workers[camera_id] = CameraWorker(camera, config, backend, person_detector, fusion, planner, live,
-                                                       decoders)
+                                                  decoders, outbox)
                 workers[camera_id].start()
 
         map_ready = origin is not None and any(c.image_points and c.map_points for c in cameras.values())

@@ -16,6 +16,8 @@ const CATEGORIES = [
   { value: "camera", label: "Cameras" },
   { value: "recording", label: "Recording views" },
   { value: "map", label: "Map settings" },
+  { value: "sightings", label: "Searches for people" },
+  { value: "face_sheet", label: "Face images" },
 ];
 
 // Read as "<who> <action> <target>", e.g. "admin added camera Front gate". {target} places it mid-sentence.
@@ -44,6 +46,16 @@ const ACTIONS: Record<string, string> = {
   "camera.calibration_removed": "removed {target} from the map",
   "recording.viewed": "watched a recording of",
   "map.settings_updated": "changed the map settings",
+  "alert.acknowledged": "said they're on the alert",
+  "sightings.searched": "searched what people wore",
+  "sightings.similar_viewed": "looked for people who looked like someone seen at",
+  "memory_settings.updated": "changed how long people's descriptions are kept",
+  "face_sheet.requested": "started a face image on",
+  "face_sheet.viewed": "looked at a face image from",
+  "face_sheet.downloaded": "downloaded a face image from",
+  "face_sheet.kept": "chose to keep a face image from",
+  "face_sheet.unkept": "stopped keeping a face image from",
+  "face_sheet.deleted": "deleted a face image from",
 };
 
 function describeDetails(entry: AuditEntry): string {
@@ -52,6 +64,12 @@ function describeDetails(entry: AuditEntry): string {
     const minutes = Math.round(Number(d.duration_seconds ?? 0) / 60);
     return `from ${new Date(d.start).toLocaleString()} (${minutes} min)`;
   }
+  if (entry.action === "sightings.searched") {
+    const filters = [d.top && `${d.top} top`, d.bottom && `${d.bottom} bottoms`, d.item, d.height_cm && `about ${d.height_cm} cm`]
+      .filter(Boolean).join(", ");
+    return `${filters || "everyone"} on ${new Date(String(d.from)).toLocaleDateString()}: ${d.results} found`;
+  }
+  if (entry.action === "face_sheet.downloaded" && typeof d.file === "string") return d.file === "pdf" ? "as a PDF" : d.file;
   if (typeof d.reason === "string") return d.reason === "disabled" ? "The account is disabled" : "The account has expired";
   if (Array.isArray(d.fields) && d.fields.length) return `changed: ${d.fields.join(", ")}`;
   return "";

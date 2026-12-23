@@ -8,7 +8,8 @@ import { can, canAny, useAuth } from "@/lib/auth";
 import { LOCATION_SETTING_EVENT, useLocationSharing } from "@/lib/location";
 import type { Permission, User } from "@/lib/types";
 import {
-  AccountIcon, AuditIcon, BellIcon, CameraIcon, ChipIcon, LiveIcon, MapIcon, Mark, MoreIcon, OverviewIcon, RecordingsIcon, SignOutIcon, UsersIcon,
+  AccountIcon, AuditIcon, BellIcon, CameraIcon, ChipIcon, LiveIcon, MapIcon, Mark, MoreIcon, OverviewIcon, PersonIcon, RecordingsIcon, SignOutIcon,
+  UsersIcon,
 } from "./icons";
 import { OfflineBar } from "./install";
 
@@ -25,6 +26,7 @@ const LINKS: NavLink[] = [
   { href: "/live", label: "Live", icon: LiveIcon, anyOf: ["live.view", "events.view"] },
   { href: "/map", label: "Map", icon: MapIcon, anyOf: ["map.view"] },
   { href: "/recordings", label: "Recordings", icon: RecordingsIcon, anyOf: ["recordings.view"] },
+  { href: "/people", label: "People", icon: PersonIcon, anyOf: ["people.search", "faces.build"] },
   { href: "/alerts", label: "Alerts", icon: BellIcon, anyOf: ["events.view"] },
   { href: "/cameras", label: "Cameras", icon: CameraIcon, anyOf: ["cameras.manage", "cameras.calibrate"] },
   { href: "/users", label: "Users", icon: UsersIcon, administrator: true },

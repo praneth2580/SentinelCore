@@ -57,7 +57,7 @@ Stay informed wherever you are.
 - Phone notifications (Web Push), Telegram, ntfy and email, with the picture of what was seen.
 - Person, motion and camera offline/online alerts.
 - Each person picks their own cameras, hours and days.
-- Face recognition alerts (planned).
+- Alerts describe what the person wore; face images can be built from recordings (no automatic face recognition).
 
 Internet connectivity is optional for external notifications. Local surveillance continues without it.
 
@@ -373,7 +373,7 @@ The **Map** page shows people moving across a real-world map in real time, as an
 
 **Setting it up:**
 
-1. **Download the person model:** run `scripts/download-models.sh`, then restart the AI engine. This fetches YOLOX-tiny, which is Apache-2.0 licensed.
+1. **Download the models:** run `scripts/download-models.sh` (the YOLOX-tiny person model, Apache-2.0) and `scripts/download-models.sh face` (the YuNet face model, MIT), then rebuild or restart the AI engine.
 2. **Set the site location:** as an operator, open **Map**, zoom to your property, and click **Use this view as the site location**.
 3. **Calibrate each camera:** on **Cameras**, click **Calibrate on map** for a camera, then:
    - Click a spot on the ground in the snapshot, then the same spot on the map. Repeat for at least 4 pairs, spread across the area people walk in.
@@ -402,7 +402,8 @@ Each person chooses their own alerts on the **Alerts** page:
 
 - **What:** people, motion, and cameras going offline or coming back.
 - **Which cameras:** every camera they can see, or only the ones they pick. Alerts never cover cameras outside their user type.
-- **When:** any time, or only during set hours on chosen days (for example 22:00 to 06:00), in their own time zone. They can also pause alerts for a while.
+- **When I'm awake:** any time, or waking hours (several, with their own days). Alerts outside them wait and come as one message when waking hours start; urgent ones can still wake them. They can also pause alerts for a while.
+- **Where I am:** worked out from the portal being open on the site's Wi-Fi or (optionally, while the app is open) the phone's location; or set as on duty or away. Nearby people are told first; if nobody taps **I'm on it** within the Administrator's wait (default 2 minutes), everyone is told.
 - **How often:** at most one alert per camera and kind every few minutes, so a busy scene doesn't flood their phone.
 
 Alerts can arrive four ways. Person alerts include the picture, with the person boxed:
@@ -417,6 +418,21 @@ Alerts can arrive four ways. Person alerts include the picture, with the person 
 Set **Portal address** under **Alerts → Channels**, so tapping an alert opens the recording at that moment.
 
 Alerts need the internet to reach phones. Without it, detection, recording and the activity log keep working locally.
+
+### What people wore
+
+Where the AI engine follows people, it notes what each person looked like: the colour of their top and bottoms, bags, suitcases and umbrellas they carried, and, on cameras placed on the map, a height band and rough build. Only what can be seen is noted; nothing about skin, age or gender is kept, and descriptions never trigger alerts on their own. Person alerts say what the person wore ("Dark blue top, black bottoms, backpack").
+
+The **People** page searches these sightings by day, camera, colours, bags and height, and shows others who looked the same within 12 hours. It needs the right **Search people by what they wore and carried**. Every search is written to the audit log. Sightings are deleted after 14 days by default; an Administrator can change that, or switch appearance memory off, on the same page.
+
+### Face images
+
+On a recording (pause where the person is in view) or an alert's picture, choose **Build face image** and draw a box around the person. The AI engine follows them through the 16 seconds around that moment, finds their face in each frame, and keeps:
+
+- the best real frames, unchanged, with their times and a quality score: these are the evidence;
+- one image merged from the good frames, lined up on one another. It is steadier than one frame but adds no detail.
+
+If there's no usable face (turned away, covered, too small or too dark), it says why instead of guessing. Download the result as images or a PDF. It needs the face model (`scripts/download-models.sh face`, MIT licensed) and the right **Build face images from recordings**, which only Administrators have unless given. Every build, view and download is written to the audit log, and face images are deleted with the sightings unless an Administrator keeps one. A camera at face height near the gate gives far better faces than one high on a wall.
 
 **Event pictures:** the picture saved with each detection is shown next to it under Activity and Recordings. Pictures are kept for `SNAPSHOT_RETENTION_DAYS` (default 30); the events stay after that.
 

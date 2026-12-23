@@ -27,6 +27,11 @@ import { healthRouter } from "./routes/health.js";
 import { currentAiStatus, publicAiStatus } from "./ai-status.js";
 import { discoveryRouter } from "./routes/discovery.js";
 import { internalRouter } from "./routes/internal.js";
+import { faceSheetsRouter } from "./routes/faces.js";
+import { memorySettingsRouter, sightingsRouter } from "./routes/people.js";
+import { deleteOldFaceSheets } from "./memory/faces.js";
+import { getMemorySettings } from "./memory/settings.js";
+import { deleteOldSightings } from "./memory/sightings.js";
 import { mapRouter } from "./routes/map.js";
 import { mediamtxAuthRouter } from "./routes/mediamtx-auth.js";
 import { systemRouter, uploadUpdateChunk } from "./routes/system.js";
@@ -81,6 +86,9 @@ api.use("/users", requireAdministrator, usersRouter);
 api.use("/user-types", requireAdministrator, userTypesRouter);
 api.use("/audit", requirePermission("audit.view"), auditRouter);
 api.use("/alerts", alertsRouter);
+api.use("/sightings", requirePermission("people.search"), sightingsRouter);
+api.use("/memory-settings", requirePermission("people.search", "faces.build"), memorySettingsRouter);
+api.use("/face-sheets", requirePermission("faces.build"), faceSheetsRouter);
 api.use("/notification-settings", requireAdministrator, notificationSettingsRouter);
 api.use("/system", requireAdministrator, systemRouter);
 api.use((_req, res) => {
@@ -117,6 +125,11 @@ function dailyCleanup(): void {
   void deleteOldAuditEntries(config.auditRetentionDays).catch(console.error);
   void deleteOldEventSnapshots(config.snapshotRetentionDays).catch(console.error);
   void deleteOldNotificationLog().catch(console.error);
+  // Sightings and face images go after the Administrator's retention period.
+  void getMemorySettings().then(async ({ retention_days }) => {
+    await deleteOldSightings(retention_days);
+    await deleteOldFaceSheets(retention_days);
+  }).catch(console.error);
 }
 dailyCleanup();
 setInterval(dailyCleanup, 24 * 60 * 60 * 1000).unref();

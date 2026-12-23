@@ -18,7 +18,8 @@ class MakePlanTest(unittest.TestCase):
         # 2 parallel runs of 50 ms with 70% headroom: 28 checks a second, plenty for 4 cameras at 2 each.
         p = plan()
         self.assertEqual(p.interval, 0.5)
-        self.assertEqual(statuses(p), {"motion": "on", "person_detection": "on", "tracking": "on", "live_map": "on"})
+        self.assertEqual(statuses(p), {"motion": "on", "person_detection": "on", "tracking": "on", "live_map": "on",
+                                       "appearance": "on", "face_builder": "setup"})
 
     def test_slow_computer_checks_less_often(self):
         # 1 run of 400 ms: 1.75 checks a second shared by 4 cameras -> every 2.3 s.
@@ -63,7 +64,8 @@ class MakePlanTest(unittest.TestCase):
 
     def test_no_model_means_motion_only(self):
         p = plan(model=False, seconds=None)
-        self.assertEqual(statuses(p), {"motion": "on", "person_detection": "off", "tracking": "off", "live_map": "off"})
+        self.assertEqual(statuses(p), {"motion": "on", "person_detection": "off", "tracking": "off", "live_map": "off",
+                                       "appearance": "off", "face_builder": "off"})
         self.assertEqual(p.interval, 0.5)
 
     def test_map_not_set_up(self):

@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeftIcon, ChevronRightIcon, RecordingsIcon } from "@/components/icons";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeftIcon, ChevronRightIcon, PersonIcon, RecordingsIcon } from "@/components/icons";
 import { SnapshotThumb } from "@/components/event-snapshot";
+import { FacePick } from "@/components/face-pick";
 import { Timeline } from "@/components/timeline";
-import { EmptyState, ErrorText, IconButton, PageHeader, Select } from "@/components/ui";
+import { Button, EmptyState, ErrorText, IconButton, PageHeader, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import { can, Gate, useAuth } from "@/lib/auth";
 import { eventDisplay, formatTime } from "@/lib/event-display";
@@ -46,6 +47,10 @@ export default function RecordingsPage() {
 function Recordings() {
   const { user } = useAuth();
   const showEvents = can(user, "events.view");
+  const canBuildFaces = can(user, "faces.build");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  // The moment the video was paused at to draw a box for a face image.
+  const [picking, setPicking] = useState<Date | null>(null);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [cameraId, setCameraId] = useState("");
   const [date, setDate] = useState(() => dayString());
@@ -80,6 +85,7 @@ function Recordings() {
   useEffect(() => {
     if (!cameraId) return;
     setPlayFrom(null);
+    setPicking(null);
     setMessage("");
     setError("");
     const range = `start=${dayStart.toISOString()}&end=${dayEnd.toISOString()}`;
@@ -107,6 +113,7 @@ function Recordings() {
     }
     setMessage("");
     setOffset(0);
+    setPicking(null);
     setPlayFrom(start);
   }, [spans]);
 
@@ -176,6 +183,7 @@ function Recordings() {
             {src && playhead ? (
               <>
                 <video
+                  ref={videoRef}
                   key={src}
                   src={src}
                   className="absolute inset-0 h-full w-full"
@@ -192,6 +200,9 @@ function Recordings() {
                   <span>{camera?.name}</span>
                   <time className="tabular font-medium text-white/85">{playhead.toLocaleString([], { dateStyle: "medium", timeStyle: "medium" })}</time>
                 </div>
+                {picking && camera && (
+                  <FacePick mediaRef={videoRef} cameraId={camera.id} at={picking} onCancel={() => setPicking(null)} />
+                )}
               </>
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
@@ -210,6 +221,14 @@ function Recordings() {
             <div className="rounded-xl border border-bezel/70 bg-console px-4 pt-4 pb-3">
               <Timeline dayStart={dayStart} dayEnd={dayEnd} spans={spans} events={events} playhead={playhead} onSeek={seek} />
               {message && <p className="mt-3 text-sm text-sodium">{message}</p>}
+              {canBuildFaces && playhead && !picking && (
+                <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-bezel/60 pt-3 text-sm">
+                  <Button size="sm" onClick={() => { videoRef.current?.pause(); setPicking(playhead); }}>
+                    <PersonIcon size={16} />Build face image
+                  </Button>
+                  <span className="text-haze">Pause where the person is clearly in view, then draw a box around them.</span>
+                </div>
+              )}
             </div>
           )}
         </section>

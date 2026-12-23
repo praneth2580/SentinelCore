@@ -1,4 +1,5 @@
 // What an alert says. Pure: see rules.test.ts.
+import { appearancesFrom, describe } from "../memory/describe.js";
 
 export type AlertMessage = {
   title: string;
@@ -10,7 +11,17 @@ export type AlertMessage = {
   tag: string;
 };
 
-type EventForMessage = { id: string; type: string; label: string | null; camera_id: string | null; camera_name: string | null; occurred_at: string | Date };
+type EventForMessage = { id: string; type: string; label: string | null; camera_id: string | null; camera_name: string | null;
+  occurred_at: string | Date; metadata?: Record<string, unknown> | null };
+
+/** What the people in a person event looked like: "Dark blue top, black bottoms, backpack." */
+function lookOf(event: EventForMessage): string {
+  if (event.type !== "person") return "";
+  const looks = appearancesFrom(event.metadata).map(describe);
+  if (!looks.length) return "";
+  const text = looks.map((l) => l[0].toUpperCase() + l.slice(1)).join("; ");
+  return `${text}. `;
+}
 
 // Why this person is getting the alert now: nearby people are told first; everyone else when
 // nobody has taken it on.
@@ -41,7 +52,7 @@ export function composeMessage(event: EventForMessage, timeZone: string, portalU
   const title = titleFor(event);
   let body = event.type === "camera_offline" ? `No picture since ${time}.`
     : event.type === "camera_online" ? `Picture back at ${time}.`
-    : event.type === "person" || event.type === "motion" ? `Seen at ${time}.` : `At ${time}.`;
+    : event.type === "person" || event.type === "motion" ? `${lookOf(event)}Seen at ${time}.` : `At ${time}.`;
   if (note) body += ` ${NOTES[note]}`;
   const query = new URLSearchParams({ at: at.toISOString() });
   if (event.camera_id) query.set("camera", event.camera_id);

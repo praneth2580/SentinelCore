@@ -7,6 +7,8 @@ export const PERMISSIONS = [
   { key: "events.view", label: "See events", group: "Watch" },
   { key: "map.view", label: "See the live map", group: "Watch" },
   { key: "recordings.view", label: "Watch recordings", group: "Watch" },
+  { key: "people.search", label: "Search people by what they wore and carried", group: "Investigate" },
+  { key: "faces.build", label: "Build face images from recordings", group: "Investigate" },
   { key: "cameras.manage", label: "Add, edit and delete cameras", group: "Manage" },
   { key: "cameras.calibrate", label: "Calibrate cameras on the map", group: "Manage" },
   { key: "map.manage", label: "Change map settings", group: "Manage" },

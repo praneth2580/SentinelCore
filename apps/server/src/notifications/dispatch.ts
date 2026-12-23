@@ -27,6 +27,7 @@ export type StoredEvent = {
   occurred_at: string | Date;
   snapshot_path: string | null;
   importance?: Importance;
+  metadata?: Record<string, unknown> | null;
 };
 
 type Recipient = { prefs: AlertPreferences & { email: string | null }; user: AuthUser };
@@ -126,7 +127,7 @@ export async function notifyEvent(event: StoredEvent, snapshot: Buffer | null): 
   }
 }
 
-const EVENT_COLUMNS = `e.id, e.camera_id, c.name AS camera_name, e.type, e.label, e.occurred_at, e.snapshot_path, e.importance`;
+const EVENT_COLUMNS = `e.id, e.camera_id, c.name AS camera_name, e.type, e.label, e.occurred_at, e.snapshot_path, e.importance, e.metadata`;
 
 /** Tells everyone else about alerts nobody took on within the wait. Runs every few seconds. */
 export async function escalateDue(): Promise<void> {

@@ -11,6 +11,12 @@ import { can, canSeeCamera } from "../auth/access.js";
 import { broadcastEach } from "../realtime.js";
 import { saveSnapshot } from "../snapshots.js";
 import { isUuid } from "../validation.js";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fetchPlayback, MediaMtxError } from "../mediamtx/client.js";
+import { claimNextJob, jobClip, parseResult, recordProgress, saveResult } from "../memory/faces.js";
+import { getMemorySettings } from "../memory/settings.js";
+import { parseSighting, saveSighting } from "../memory/sightings.js";
 
 // Endpoints used by the AI engine, guarded by a shared token.
 export const internalRouter = Router();
@@ -133,4 +139,87 @@ internalRouter.post("/events", async (req, res) => {
     return;
   }
   res.status(201).json(await recordEvent({ camera_id, type, label, confidence, metadata, snapshot }));
+});
+
+/** The Administrator's switches that change what the engine does. */
+internalRouter.get("/settings", async (_req, res) => {
+  const memory = await getMemorySettings();
+  res.json({ appearance: memory.appearance });
+});
+
+/** What one camera saw of one person: sent while they're in view, and finally when they've gone. */
+internalRouter.post("/sightings", async (req, res) => {
+  const sighting = parseSighting(req.body);
+  if (typeof sighting === "string") {
+    res.status(400).json({ error: sighting });
+    return;
+  }
+  if (!(await getMemorySettings()).appearance) {
+    res.status(204).end(); // switched off: nothing is kept
+    return;
+  }
+  const id = await saveSighting(sighting);
+  if (!id) {
+    res.status(404).json({ error: "camera not found" });
+    return;
+  }
+  res.status(201).json({ id });
+});
+
+// ---- face images: the engine takes one job at a time ----
+
+internalRouter.get("/face-jobs/next", async (_req, res) => {
+  const job = await claimNextJob();
+  if (!job) {
+    res.status(204).end();
+    return;
+  }
+  res.json(job);
+});
+
+/** The job's recorded clip, as MP4 from the recording server. */
+internalRouter.get("/face-jobs/:id/clip", async (req, res) => {
+  const clip = isUuid(req.params.id) ? await jobClip(req.params.id) : null;
+  if (!clip) {
+    res.status(404).json({ error: "no such running job" });
+    return;
+  }
+  const controller = new AbortController();
+  res.on("close", () => controller.abort());
+  let upstream: globalThis.Response;
+  try {
+    upstream = await fetchPlayback(clip.stream_path, new Date(clip.clip_start), Number(clip.clip_seconds), controller.signal);
+  } catch (err) {
+    if ((err as Error).name === "AbortError") return;
+    if (!(err instanceof MediaMtxError)) throw err;
+    res.status(502).json({ error: "recording server unavailable" });
+    return;
+  }
+  if (!upstream.ok || !upstream.body) {
+    res.status(upstream.status === 404 ? 404 : 502).json({ error: "no recording at that time" });
+    return;
+  }
+  res.setHeader("content-type", "video/mp4");
+  await pipeline(Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream), res).catch(() => {});
+});
+
+internalRouter.post("/face-jobs/:id/progress", async (req, res) => {
+  if (!isUuid(req.params.id) || !(await recordProgress(req.params.id, req.body))) {
+    res.status(400).json({ error: "stage, done and total are required" });
+    return;
+  }
+  res.status(204).end();
+});
+
+internalRouter.post("/face-jobs/:id/result", async (req, res) => {
+  const result = parseResult(req.body);
+  if (typeof result === "string") {
+    res.status(400).json({ error: result });
+    return;
+  }
+  if (!isUuid(req.params.id) || !(await saveResult(req.params.id, result))) {
+    res.status(404).json({ error: "no such running job" });
+    return;
+  }
+  res.status(204).end();
 });

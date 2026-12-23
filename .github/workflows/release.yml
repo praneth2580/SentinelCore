@@ -43,6 +43,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Built into the AI engine's image, so a release detects people and faces offline.
+      - name: Download the detection models
+        run: scripts/download-models.sh yolox_tiny && scripts/download-models.sh face
+
       - name: Build and push the images, offline files and installers
         working-directory: packaging
         env:
