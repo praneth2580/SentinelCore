@@ -169,7 +169,10 @@
               only what matters: the moment, the picture and which camera saw it. Nothing is sent to a
               cloud service to be analysed.
             </p>
-            <p class="small">Person and motion detection today, on an ordinary CPU. Face recognition is planned.</p>
+            <p class="small">
+              It adapts to the computer it's on: an ordinary processor works, Intel graphics make it several
+              times faster, and anything the computer can't keep up with is switched off with a plain reason.
+            </p>
           </div>
           <div class="feature-visual" aria-hidden="true">
             <div class="detect">
@@ -191,27 +194,91 @@
             <h3>The picture, on your phone, in seconds</h3>
             <p>
               Get a phone notification, a Telegram message, an ntfy push or an email with the snapshot
-              of what was seen. Each person picks their own cameras, hours and days, and quiet periods
-              keep the garden camera from waking you at 3am.
+              of what was seen and what the person wore. People near the site hear first; whoever taps
+              <b>I'm on it</b> takes it, and everyone else is told only if nobody does.
             </p>
-            <p class="small">Camera offline and back online alerts too, so you know if a camera stops recording.</p>
+            <p class="small">
+              Each person sets their waking hours: alerts that come while they sleep wait for the morning
+              as one message, unless they're urgent.
+            </p>
           </div>
           <div class="feature-visual" aria-hidden="true">
             <div class="phone">
               <div class="phone-time">21:47</div>
               <div class="note note-big">
                 <div class="note-head"><img src="assets/icon.svg" alt="" width="18" height="18"> SentinelCore <span>now</span></div>
-                <strong>Person on Driveway</strong>
+                <strong>Person at Gate</strong>
+                <span class="note-text">Dark blue top, black bottoms, backpack. You're nearby, so you're told first.</span>
                 <div class="note-pic"><svg viewBox="0 0 160 80"><rect width="160" height="80" fill="#202a33"/><path d="M0 60 L160 52 V80 H0Z" fill="#2a3540"/><circle cx="74" cy="30" r="6" fill="#5a6671"/><path d="M67 37 h14 l3 26 h-20Z" fill="#4e5a65"/><rect x="60" y="20" width="30" height="50" fill="none" stroke="#f5a524" stroke-width="2"/></svg></div>
+                <div class="note-actions"><span>I'm on it</span></div>
               </div>
               <div class="note">
                 <div class="note-head"><span class="tg"></span> Telegram <span>2 min</span></div>
-                <strong>Front door: motion</strong>
+                <strong>Person at Terrace</strong>
+                <span class="note-text">Asha is on it.</span>
               </div>
               <div class="note">
                 <div class="note-head"><img src="assets/icon.svg" alt="" width="18" height="18"> SentinelCore <span>1 h</span></div>
                 <strong>Garage camera is back online</strong>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature feature-flip">
+          <div class="feature-copy">
+            <h3>Remembers what people wore, not who they are</h3>
+            <p>
+              For everyone a camera follows, SentinelCore notes the colour of their top and bottoms, the
+              bags they carried and, on cameras placed on the map, roughly how tall they are. Later, ask
+              for "red top, backpack, yesterday evening" and see every camera that saw someone like that.
+            </p>
+            <p class="small">
+              Only what can be seen is kept. Nothing about skin, age or gender, no "suspicious" score,
+              and descriptions never raise an alert on their own. Deleted after 14 days unless you choose otherwise.
+            </p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="sightings">
+              <div class="sighting">
+                <svg viewBox="0 0 60 120"><rect width="60" height="120" fill="#1d2630"/><circle cx="30" cy="18" r="9" fill="#5a6671"/><rect x="17" y="29" width="26" height="40" rx="3" fill="#c8352f"/><rect x="42" y="33" width="9" height="24" rx="2" fill="#2b2f36"/><rect x="20" y="69" width="20" height="44" rx="2" fill="#24346e"/></svg>
+                <div><b>19:42–19:43</b><span>Gate</span><span class="chips"><i style="--c:#c8352f"></i>red top <i style="--c:#24346e"></i>dark blue bottoms</span><span>backpack, about 160–170 cm</span></div>
+              </div>
+              <div class="sighting">
+                <svg viewBox="0 0 60 120"><rect width="60" height="120" fill="#1d2630"/><circle cx="30" cy="18" r="9" fill="#5a6671"/><rect x="17" y="29" width="26" height="40" rx="3" fill="#c8352f"/><rect x="42" y="33" width="9" height="24" rx="2" fill="#2b2f36"/><rect x="20" y="69" width="20" height="44" rx="2" fill="#3a72d6"/></svg>
+                <div><b>19:51</b><span>Terrace stairs</span><span class="chips"><i style="--c:#c8352f"></i>red top <i style="--c:#3a72d6"></i>blue bottoms</span><span>backpack, about 160–170 cm</span></div>
+              </div>
+              <p class="sightings-note">Looked the same within 12 hours. Looking alike isn't proof it's the same person.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature">
+          <div class="feature-copy">
+            <h3>The clearest face from a recording</h3>
+            <p>
+              Pause a recording or open an alert's picture and draw a box around someone. SentinelCore follows
+              them through the seconds around that moment, finds their face in every frame, and keeps the
+              best real frames, plus one image merged from them that's steadier than any single frame.
+            </p>
+            <p class="small">
+              No AI guesswork: the merged image adds no detail, and if the face is turned away, covered or too
+              small, it says so. Download it as a PDF with the frame times. Every build and view is in the audit log.
+            </p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="faces">
+              <div class="faces-combined">
+                <svg viewBox="0 0 120 120"><rect width="120" height="120" fill="#1d2630"/><ellipse cx="60" cy="62" rx="30" ry="38" fill="#4e5a65"/><path d="M30 52 q30 -40 60 0 q-6 -30 -30 -32 q-24 2 -30 32Z" fill="#2b333c"/><ellipse cx="48" cy="60" rx="4" ry="2.5" fill="#1d2630"/><ellipse cx="72" cy="60" rx="4" ry="2.5" fill="#1d2630"/><path d="M60 64 l-3 12 h6" fill="none" stroke="#3a454f" stroke-width="2"/><path d="M50 86 q10 5 20 0" fill="none" stroke="#2b333c" stroke-width="2.5"/></svg>
+                <span><b>Combined image</b>Merged from 5 real frames, lined up. No detail added.</span>
+              </div>
+              <ol class="faces-frames">
+                <li><i style="--blur:1.2px"></i><time>19:42:07</time><span>71%</span></li>
+                <li><i style="--blur:.6px"></i><time>19:42:08</time><span>84%</span></li>
+                <li><i style="--blur:0px"></i><time>19:42:09</time><span>92%</span></li>
+                <li><i style="--blur:.8px"></i><time>19:42:10</time><span>79%</span></li>
+                <li><i style="--blur:1.6px"></i><time>19:42:12</time><span>63%</span></li>
+              </ol>
             </div>
           </div>
         </div>
@@ -254,6 +321,7 @@
             <ul>
               <li>Live video and every recording</li>
               <li>What the AI saw, and the pictures</li>
+              <li>What people wore, and face images</li>
               <li>Accounts, passwords and the audit log</li>
               <li>Camera passwords and settings</li>
             </ul>
@@ -368,9 +436,11 @@
         <div>
           <h2 class="section-title">Where it's up to</h2>
           <p>
-            SentinelCore is young and being built in the open. Live view, recording, person detection,
-            alerts, users and rights, the installer and updates work today. Face recognition is planned,
-            and the first hardware target is up to eight cameras on one Linux PC.
+            SentinelCore is young and being built in the open. Live view, recording, person detection and
+            following, alerts that go to whoever is nearby, appearance search, face images from recordings,
+            users and rights, the installer and updates work today. Next up: zones and lines that raise
+            urgent alerts, such as someone on the terrace at night. The first hardware target is up to
+            eight cameras on one Linux PC.
           </p>
           <p><a class="link-strong" href="https://github.com/praneth2580/SentinelCore/issues">Report a problem or suggest something</a></p>
         </div>
