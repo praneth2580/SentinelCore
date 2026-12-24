@@ -425,6 +425,15 @@ Where the AI engine follows people, it notes what each person looked like: the c
 
 The **People** page searches these sightings by day, camera, colours, bags and height, and shows others who looked the same within 12 hours. It needs the right **Search people by what they wore and carried**. Every search is written to the audit log. Sightings are deleted after 14 days by default; an Administrator can change that, or switch appearance memory off, on the same page.
 
+#### AI descriptions of clothes
+
+With a vision AI model set up, each person is also described once, from their clearest picture: the kind of top (T-shirt, shirt, hoodie, jacket, kurta, saree…) and any print, logo, stripes or checks; the kind of bottoms (jeans, trousers, shorts…); a cap, helmet, hat or hood; whether the face is covered; shoes; and more carried items (phone, plastic bag, parcel, tool). The model may only answer from these fixed lists, so nothing else is stored, whatever it writes. The People page can then search for "black hoodie, face covered" and shows "black T-shirt with a print, dark blue jeans, cap, sports shoes".
+
+- **Local model (suggested):** an optional Ollama service runs the model on the same computer, so pictures never leave it (its cloud models are switched off). Start it with `docker compose --profile local-ai up -d ollama` (an installed copy needs `docker pull ollama/ollama` first, about 9 GB), then on **People > AI descriptions** choose **Download the model**. The default, Qwen3-VL 2B Instruct (Apache 2.0, about 2 GB), is asked for one plain sentence about the person's clothes; only listed words are taken from it, and bottoms and shoes are ignored when the picture shows no legs. On an ordinary 4-core computer a person takes about 70 s with 2 cores, 50 s with 3 and 40 s with 4 (`LOCAL_AI_CPUS`; the installer sets all cores but one), plus about 2 minutes for the first one while the model loads. That is fine for a gate in the background: people in alerts go first, and when more than 30 are waiting the oldest ordinary ones keep just their colours. Qwen3-VL 4B Instruct is more accurate and needs about 8 GB of memory. Any Ollama on your network works too: enter its address.
+- **External service (optional):** add an API key for OpenAI, OpenRouter or any OpenAI-compatible service. It is used only when the local model is off, can't be reached, is too slow for the computer, or couldn't answer; once per person at most, people in alerts first, within a daily limit (default 50). Only a small picture of the person is sent, with their face blurred first, at the service's low-detail setting. The key is stored encrypted and never shown again.
+
+The AI page shows whether descriptions are on and how long each takes. Alerts go out straight away with the colours; the fuller description is added to the sighting a little later.
+
 ### Face images
 
 On a recording (pause where the person is in view) or an alert's picture, choose **Build face image** and draw a box around the person. The AI engine follows them through the 16 seconds around that moment, finds their face in each frame, and keeps:

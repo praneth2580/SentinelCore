@@ -98,6 +98,17 @@ class BackendClient:
         response = self._client.post("/internal/sightings", json=sighting, timeout=10.0)
         response.raise_for_status()
 
+    def post_description(self, description: dict[str, Any]) -> None:
+        """An AI model's description of a sighting's clothes."""
+        response = self._client.post("/internal/sightings/description", json=description, timeout=10.0)
+        response.raise_for_status()
+
+    def use_external_description(self) -> bool:
+        """Counts one use of the external AI service; False once today's limit is reached."""
+        response = self._client.post("/internal/describer/use-external", json={}, timeout=5.0)
+        response.raise_for_status()
+        return bool(response.json().get("allowed"))
+
     def next_face_job(self) -> dict[str, Any] | None:
         response = self._client.get("/internal/face-jobs/next")
         response.raise_for_status()

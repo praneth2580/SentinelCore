@@ -26,6 +26,17 @@ def iou(a: Box, b: Box) -> float:
     return inter / union if union > 0 else 0.0
 
 
+def overlap(a: Box, b: Box) -> float:
+    """Overlap as a share of the smaller box: 1.0 when one box sits inside the other."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return ix * iy / smaller if smaller > 0 else 0.0
+
+
+CUT_OFF = 0.97  # a box reaching this far down runs off the bottom of the picture
+
+
 def foot(box: Box) -> tuple[float, float]:
     """Where a person stands in the picture: the middle of the bottom edge of their box."""
     return ((box[0] + box[2]) / 2, box[3])
@@ -45,6 +56,7 @@ class CameraTrack:
     vy: float = 0.0
     # (time, x, y) of the foot point at each sighting, newest last.
     path: deque = field(default_factory=lambda: deque(maxlen=240))
+    first_box: Box | None = None  # where it was first seen
 
     @property
     def height(self) -> float:
@@ -100,12 +112,26 @@ class CameraTracker:
     def _relink(self, track: CameraTrack, now: float) -> bool:
         """If a just-confirmed track is where a recently lost one was, continue the old one."""
         best, best_iou = None, self.relink_iou
+        start = track.first_box or track.box
         for old, _ in self.lost:
-            overlap = iou(old.box, track.box)
-            if overlap >= best_iou:
-                best, best_iou = old, overlap
+            # Where it is now, or where it started (a walker moves on before being confirmed).
+            share = max(iou(old.box, track.box), iou(old.box, start))
+            if share >= best_iou:
+                best, best_iou = old, share
         if best is None:
-            return False
+            # Someone still being held after their box stopped matching (sitting close to the
+            # camera and leaning, say): the new track started where they were, and they haven't
+            # been seen since it did. A passer-by blocking them started elsewhere, so stays apart.
+            best_share = 0.0
+            for old in self.tracks:
+                if old is track or not old.confirmed or old.last_seen >= track.first_seen:
+                    continue
+                share = max(iou(old.box, start), overlap(old.box, start) - 0.3)
+                if share >= 0.3 and share > best_share:
+                    best, best_share = old, share
+            if best is None:
+                return False
+            self.tracks = [t for t in self.tracks if t is not best]
         self.lost = [(o, at) for o, at in self.lost if o is not best]
         track.id = best.id
         track.first_seen = best.first_seen
@@ -124,6 +150,17 @@ class CameraTracker:
             dt = max(0.0, now - t.last_seen)
             gate = self.base_gate + self.gate_per_second * dt
             for i, d in enumerate(detections):
+                if d.bbox[3] >= CUT_OFF and t.box[3] >= CUT_OFF:
+                    # Cut off at the bottom (close to the camera): their feet aren't in view and
+                    # the box's height changes as they lean, so compare widths and box tops.
+                    w, tw = max(d.bbox[2] - d.bbox[0], 1e-3), max(t.box[2] - t.box[0], 1e-3)
+                    if not 0.6 <= w / tw <= 1 / 0.6:
+                        continue
+                    distance = math.hypot((d.bbox[0] + d.bbox[2] - t.box[0] - t.box[2]) / 2,
+                                          d.bbox[1] - t.box[1]) / ((w + tw) / 2)
+                    if distance <= gate:
+                        pairs.append((distance - 0.5 * iou(t.box, d.bbox), t, i))
+                    continue
                 h = max(d.bbox[3] - d.bbox[1], 1e-3)
                 ratio = h / t.height
                 if not 0.6 <= ratio <= 1 / 0.6:
@@ -148,7 +185,8 @@ class CameraTracker:
         for i, d in enumerate(detections):
             if i not in matched_detections:
                 track = CameraTrack(id=secrets.token_hex(4), box=d.bbox, confidence=d.confidence,
-                                    first_seen=now, last_seen=now, confirmed=self.confirm_hits <= 1)
+                                    first_seen=now, last_seen=now, confirmed=self.confirm_hits <= 1,
+                                    first_box=d.bbox)
                 track.path.append((now, *track.foot))
                 self.tracks.append(track)
                 if track.confirmed and not self._relink(track, now):

@@ -148,3 +148,11 @@ func TestRolledBackStepStates(t *testing.T) {
 		t.Error("humanDuration")
 	}
 }
+
+func TestLocalAICPUsLeavesOneCore(t *testing.T) {
+	for cores, want := range map[int]string{1: "1", 2: "1", 4: "3", 8: "7"} {
+		if got := LocalAICPUs(cores); got != want {
+			t.Errorf("LocalAICPUs(%d) = %s, want %s", cores, got, want)
+		}
+	}
+}

@@ -50,6 +50,8 @@ const ACTIONS: Record<string, string> = {
   "sightings.searched": "searched what people wore",
   "sightings.similar_viewed": "looked for people who looked like someone seen at",
   "memory_settings.updated": "changed how long people's descriptions are kept",
+  "describer_settings.updated": "changed the AI clothing description settings",
+  "describer_model.downloaded": "downloaded the local AI model",
   "face_sheet.requested": "started a face image on",
   "face_sheet.viewed": "looked at a face image from",
   "face_sheet.downloaded": "downloaded a face image from",

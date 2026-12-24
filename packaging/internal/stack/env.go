@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -172,6 +173,16 @@ func (s *Settings) Validate() error {
 }
 
 // NewEnv builds the .env for a fresh install, with new random secrets.
+// LocalAICPUs is how many processor cores the optional local AI service may use: all but one,
+// which is left for recordings and camera analysis (on a computer with Intel graphics, analysis
+// barely needs the processor).
+func LocalAICPUs(cores int) string {
+	if cores <= 2 {
+		return "1"
+	}
+	return fmt.Sprint(cores - 1)
+}
+
 func NewEnv(s Settings) (*Env, error) {
 	if s.RetentionDays <= 0 {
 		s.RetentionDays = 7
@@ -203,6 +214,7 @@ func NewEnv(s Settings) (*Env, error) {
 	set("COOKIE_SECURE", "false")
 	e.Comment("General")
 	set("TZ", s.TimeZone)
+	set("LOCAL_AI_CPUS", LocalAICPUs(runtime.NumCPU()))
 	set("RECORDING_RETENTION_DAYS", fmt.Sprint(s.RetentionDays))
 	e.Comment("Updates. RELEASE_URL overrides where new versions are looked for.")
 	set("RELEASE_URL", s.ReleaseURL)

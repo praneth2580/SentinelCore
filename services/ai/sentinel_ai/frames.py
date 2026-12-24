@@ -98,10 +98,11 @@ def probe_size(url: str, timeout: float = OPEN_TIMEOUT) -> tuple[int, int] | Non
         result = subprocess.run([ffprobe, "-v", "error", *rtsp, "-select_streams", "v:0", "-show_entries",
                                  "stream=width,height", "-of", "csv=p=0:s=x", url],
                                 capture_output=True, text=True, timeout=timeout, check=False)
-        width, height = result.stdout.strip().splitlines()[0].split("x")[:2]
-        return int(width), int(height)
+        width, height = (int(v) for v in result.stdout.strip().splitlines()[0].split("x")[:2])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
         return None
+    # A stream that is starting badly (heavy packet loss) can report no size yet: try again later.
+    return (width, height) if width > 0 and height > 0 else None
 
 
 class _Latest:
@@ -156,6 +157,8 @@ class FFmpegSource:
         if size is None:
             return False
         self.size = output_size(*size, self._max_width)
+        if min(self.size) < 2:
+            return False  # no picture size yet (0x0 makes every frame empty): try again later
         command = ffmpeg_command(self._ffmpeg, self._url, self.size, self._fps, self.vaapi)
         try:
             self._process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

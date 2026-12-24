@@ -88,6 +88,44 @@ class CameraTrackerTest(unittest.TestCase):
         self.assertEqual(track.first_seen, 0.0)
         self.assertGreaterEqual(track.seconds_in_view(30), 30)
 
+    def test_someone_close_to_the_camera_leaning_keeps_one_track(self):
+        tracker = CameraTracker()
+        # Sitting at a desk in front of the camera: head and shoulders only, cut off at the bottom.
+        # Leaning forward and back halves the box's height: only its top moves.
+        def seated(t):
+            box = (0.28, 0.55, 0.78, 1.0) if int(t) % 6 >= 3 else (0.3, 0.05, 0.75, 1.0)
+            return [Detection("person", "Person", 0.9, box)]
+        updates = run(tracker, seated, seconds=30)
+        self.assertEqual(len({track.id for u in updates for track in u.confirmed}), 1)
+        self.assertEqual(sum(len(u.new) for u in updates), 1)
+
+    def test_a_box_that_stops_matching_continues_the_same_person(self):
+        tracker = CameraTracker()
+        # The box suddenly changes shape (standing up, half hidden by the desk) in the same place.
+        people = lambda t: [Detection("person", "Person", 0.9,
+                                      (0.40, 0.55, 0.52, 0.80) if t < 5 else (0.36, 0.10, 0.56, 0.80))]
+        updates = run(tracker, people, seconds=12)
+        self.assertEqual(sum(len(u.new) for u in updates), 1)
+        self.assertEqual(updates[-1].confirmed[0].first_seen, 0.0)
+
+    def test_a_walker_hidden_for_a_moment_who_walks_on_keeps_the_track(self):
+        tracker = CameraTracker()
+        # Walks behind a pillar for 2.5 seconds (longer than a track is held) and comes out
+        # walking on, so by the time the new track is confirmed they're well past where they were.
+        walk = lambda t: [person(0.2 + 0.03 * t, 0.8) if t < 6 else person(0.38 + 0.25 * (t - 8.5), 0.8)]
+        updates = run(tracker, walk, seconds=10.5, skip=[(6.0, 8.5)])
+        self.assertEqual(sum(len(u.new) for u in updates), 1)
+
+    def test_a_passer_by_blocking_someone_stays_a_different_person(self):
+        tracker = CameraTracker()
+        # Someone stands still; another walks in from the right and stands in front of them.
+        def scene(t):
+            seen = [] if 4 <= t < 9 else [person(0.4, 0.8)]
+            walker_x = max(0.4, 0.9 - 0.15 * t)
+            return seen + [person(walker_x, 0.82)] if t >= 1 else seen
+        updates = run(tracker, scene, seconds=10)
+        self.assertEqual(sum(len(u.new) for u in updates), 2)
+
     def test_reappearing_after_the_relink_window_is_new(self):
         tracker = CameraTracker()
         updates = run(tracker, lambda t: [person(0.5, 0.8)] if t < 5 or t >= 45 else [], seconds=50)

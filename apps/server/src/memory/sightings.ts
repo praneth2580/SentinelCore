@@ -4,7 +4,7 @@ import { config } from "../config.js";
 import { pool } from "../db.js";
 import { decodeSnapshot } from "../event-snapshots.js";
 import { isUuid, parseDate } from "../validation.js";
-import { colourFamily, describe, parseAppearance, type Appearance } from "./describe.js";
+import { BAGS, colourFamily, describe, nearColours, parseAppearance, type Appearance, type Description } from "./describe.js";
 import { removeStored, saveFile } from "./files.js";
 
 // Sightings: what one camera saw of one person. See migrations/007_appearance_and_faces.sql.
@@ -48,8 +48,16 @@ export async function saveSighting(s: SightingInput): Promise<string | null> {
                             height_min_cm, height_max_cm, build, colourless)
      SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 WHERE EXISTS (SELECT 1 FROM cameras WHERE id = $1)
      ON CONFLICT (camera_id, track_id, first_seen) DO UPDATE
-       SET last_seen = EXCLUDED.last_seen, top_colour = EXCLUDED.top_colour, bottom_colour = EXCLUDED.bottom_colour,
-           items = EXCLUDED.items, height_min_cm = EXCLUDED.height_min_cm, height_max_cm = EXCLUDED.height_max_cm,
+       -- Once an AI model has described them, its colours and items stand; the engine's own
+       -- later reports only add bags it found.
+       SET last_seen = EXCLUDED.last_seen,
+           top_colour = CASE WHEN sightings.described_by IS NULL THEN EXCLUDED.top_colour
+                             ELSE COALESCE(sightings.top_colour, EXCLUDED.top_colour) END,
+           bottom_colour = CASE WHEN sightings.described_by IS NULL THEN EXCLUDED.bottom_colour
+                                ELSE COALESCE(sightings.bottom_colour, EXCLUDED.bottom_colour) END,
+           items = CASE WHEN sightings.described_by IS NULL THEN EXCLUDED.items
+                        ELSE ARRAY(SELECT DISTINCT i FROM unnest(sightings.items || EXCLUDED.items) i ORDER BY i) END,
+           height_min_cm = EXCLUDED.height_min_cm, height_max_cm = EXCLUDED.height_max_cm,
            build = EXCLUDED.build, colourless = EXCLUDED.colourless
      RETURNING id, photo_path`,
     [s.camera_id, s.track_id, s.first_seen, s.last_seen, s.top, s.bottom, s.items, s.height_min_cm,
@@ -65,6 +73,22 @@ export async function saveSighting(s: SightingInput): Promise<string | null> {
   return row.id;
 }
 
+/** Saves an AI model's description onto its sighting; false if the sighting isn't there. */
+export async function saveDescription(d: Description): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    `UPDATE sightings
+        SET top_colour = COALESCE($4, top_colour),
+            bottom_colour = CASE WHEN $14 THEN COALESCE($5, bottom_colour) END,
+            items = ARRAY(SELECT DISTINCT i FROM unnest(items || $6::text[]) i ORDER BY i),
+            top_type = $7, top_pattern = $8, bottom_type = $9, headwear = $10, face_covered = $11, shoes = $12,
+            described_by = $13
+      WHERE camera_id = $1 AND track_id = $2 AND first_seen = $3`,
+    [d.camera_id, d.track_id, d.first_seen, d.top, d.bottom, d.items, d.top_type, d.top_pattern, d.bottom_type,
+     d.headwear, d.face_covered, d.shoes, d.by, d.legs_visible],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 export type SightingFilters = {
   from: Date;
   to: Date;
@@ -73,6 +97,9 @@ export type SightingFilters = {
   bottom: string | null;
   item: string | null;
   height_cm: number | null;
+  top_type: string | null;
+  bottom_type: string | null;
+  headwear: string | null; // a headwear, or "face covered"
   limit: number;
 };
 
@@ -88,11 +115,13 @@ export function parseFilters(q: Record<string, unknown>, now = new Date()): Sigh
   if (height !== null && (!Number.isInteger(height) || height < 100 || height > 230)) return "height must be in cm, 100 to 230";
   const limit = Math.min(Math.max(Number(q.limit) || 60, 1), 200);
   return { from, to, camera_id: (q.camera as string) ?? null, top: text(q.top), bottom: text(q.bottom),
-           item: text(q.item), height_cm: height, limit };
+           item: text(q.item), height_cm: height, top_type: text(q.top_type), bottom_type: text(q.bottom_type),
+           headwear: text(q.headwear), limit };
 }
 
 const COLUMNS = `s.id, s.camera_id, c.name AS camera_name, s.first_seen, s.last_seen, s.top_colour AS top,
   s.bottom_colour AS bottom, s.items, s.height_min_cm, s.height_max_cm, s.build, s.colourless,
+  s.top_type, s.top_pattern, s.bottom_type, s.headwear, s.face_covered, s.shoes, s.described_by,
   (s.photo_path IS NOT NULL) AS has_photo`;
 
 function withDescription<T extends Record<string, unknown>>(rows: T[]): (T & { description: string })[] {
@@ -110,10 +139,13 @@ export async function searchSightings(f: SightingFilters, cameraIds: string[] | 
         AND ($6::text IS NULL OR $6 = ANY(s.items))
         AND ($7::int IS NULL OR (s.height_min_cm <= $7 + 5 AND s.height_max_cm >= $7 - 5))
         AND ($8::uuid[] IS NULL OR s.camera_id = ANY($8))
+        AND ($10::text IS NULL OR s.top_type = $10)
+        AND ($11::text IS NULL OR s.bottom_type = $11)
+        AND ($12::text IS NULL OR s.headwear = $12 OR ($12 = 'face covered' AND s.face_covered))
       ORDER BY s.first_seen DESC
       LIMIT $9`,
     [f.from, f.to, f.camera_id, f.top ? colourFamily(f.top) : null, f.bottom ? colourFamily(f.bottom) : null,
-     f.item, f.height_cm, cameraIds, f.limit],
+     f.item, f.height_cm, cameraIds, f.limit, f.top_type, f.bottom_type, f.headwear],
   );
   return withDescription(rows);
 }
@@ -143,13 +175,15 @@ export async function similarSightings(id: string, cameraIds: string[] | null) {
         AND s.first_seen BETWEEN $2::timestamptz - interval '12 hours' AND $2::timestamptz + interval '12 hours'
         AND ($3::text[] IS NULL OR s.top_colour = ANY($3))
         AND ($4::text[] IS NULL OR s.bottom_colour = ANY($4))
-        AND s.items @> $5 AND $5 @> s.items
+        -- The same bags (an AI model may name more items for some sightings than others).
+        AND ARRAY(SELECT i FROM unnest(s.items) i WHERE i = ANY($9) ORDER BY i) = $5::text[]
         AND ($6::int IS NULL OR s.height_min_cm IS NULL OR (s.height_min_cm < $7 AND s.height_max_cm > $6))
         AND ($8::uuid[] IS NULL OR s.camera_id = ANY($8))
       ORDER BY s.first_seen
       LIMIT 50`,
-    [s.id, s.first_seen, s.top ? colourFamily(s.top.replace(/^dark /, "")) : null,
-     s.bottom ? colourFamily(s.bottom.replace(/^dark /, "")) : null, s.items, s.height_min_cm, s.height_max_cm, cameraIds],
+    [s.id, s.first_seen, s.top ? nearColours(s.top) : null,
+     s.bottom ? nearColours(s.bottom) : null, (s.items as string[]).filter((i) => (BAGS as readonly string[]).includes(i)).sort(),
+     s.height_min_cm, s.height_max_cm, cameraIds, [...BAGS]],
   );
   const { photo_path: _photo, ...sighting } = s;
   return { sighting: withDescription([sighting])[0], similar: withDescription(rows) };

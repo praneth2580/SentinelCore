@@ -20,3 +20,10 @@ Answers to the questions about `behaviour-alerts-and-appearance-memory.md` and `
 - **Sightings and face images** are kept 14 days by default; the Administrator can choose 1 to 90 days, keep a face image for an incident, or switch appearance memory off.
 - **Face images** start from recordings and alerts' pictures only. There is no AI enhancement: only real frames and the merged image.
 - **Cap, helmet and mask** are not noted yet: they need an extra model, and its licence has to be checked first.
+
+## AI descriptions of clothes (decided 2026-12-23)
+- **Local AI runs in Ollama** with a small vision model (Qwen3-VL 2B Instruct by default, Apache 2.0), as an optional service with its cloud models off. Its address is a setting, so an Ollama elsewhere on the network works too.
+- **Tested 2026-12-24:** asked to fill in a form, the 2B model copied its choices ("hat, sports shoes, phone" for everyone); asked for each kind of thing, it named one of each. Asked "Describe this person's clothes in one short sentence", it was right about tops and prints and invented little, so that is what the local model gets; external models still get the form. The "thinking" edition can't be switched off and answers nothing within the limit, so the Instruct edition is used. About 40–70 s per person on this 4-core computer, depending on cores.
+- **What it describes:** garment type, print or logo, headwear and masks, shoes and carried items, besides colours. Answers outside fixed lists are dropped, so nothing about who someone is can be stored. (Cap, helmet, hood and "face covered" come from this; the separate model above isn't needed.)
+- **External services** (OpenAI or any OpenAI-compatible one) get only the person's picture, small, with the face blurred.
+- **External use is kept minimal:** only when the local model can't answer (off, unreachable, too slow, or no usable answer), once per person, people in alerts first, within a daily limit.

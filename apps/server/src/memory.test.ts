@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { composeMessage } from "./notifications/message.js";
-import { appearancesFrom, colourFamily, describe, parseAppearance } from "./memory/describe.js";
+import { appearancesFrom, colourFamily, describe, nearColours, parseAppearance } from "./memory/describe.js";
 import { parseFaceRequest, parseResult } from "./memory/faces.js";
 import { buildPdf, jpegInfo } from "./memory/pdf.js";
 import { parseMemorySettings } from "./memory/settings.js";
@@ -31,6 +31,10 @@ test("searching a colour finds its darker shade", () => {
   assert.deepEqual(colourFamily("blue"), ["blue", "dark blue"]);
   assert.deepEqual(colourFamily("dark blue"), ["dark blue"]);
   assert.deepEqual(colourFamily("white"), ["white"]);
+  assert.deepEqual(colourFamily("black"), ["black", "dark grey"]);
+  assert.deepEqual(nearColours("dark blue"), ["blue", "dark blue"]);
+  assert.deepEqual(nearColours("black"), ["black", "dark grey"]);
+  assert.deepEqual(nearColours("dark grey"), ["black", "dark grey", "grey"]);
 });
 
 test("person alerts say what the person wore", () => {

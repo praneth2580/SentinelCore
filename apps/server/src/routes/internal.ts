@@ -16,7 +16,9 @@ import { pipeline } from "node:stream/promises";
 import { fetchPlayback, MediaMtxError } from "../mediamtx/client.js";
 import { claimNextJob, jobClip, parseResult, recordProgress, saveResult } from "../memory/faces.js";
 import { getMemorySettings } from "../memory/settings.js";
-import { parseSighting, saveSighting } from "../memory/sightings.js";
+import { parseSighting, saveDescription, saveSighting } from "../memory/sightings.js";
+import { parseDescription } from "../memory/describe.js";
+import { engineDescriberSettings, useExternal } from "../memory/describer.js";
 
 // Endpoints used by the AI engine, guarded by a shared token.
 export const internalRouter = Router();
@@ -144,7 +146,26 @@ internalRouter.post("/events", async (req, res) => {
 /** The Administrator's switches that change what the engine does. */
 internalRouter.get("/settings", async (_req, res) => {
   const memory = await getMemorySettings();
-  res.json({ appearance: memory.appearance });
+  res.json({ appearance: memory.appearance, describer: await engineDescriberSettings() });
+});
+
+/** An AI model's description of a sighting's clothes. */
+internalRouter.post("/sightings/description", async (req, res) => {
+  const description = parseDescription(req.body);
+  if (typeof description === "string") {
+    res.status(400).json({ error: description });
+    return;
+  }
+  if (!(await getMemorySettings()).appearance) {
+    res.status(204).end();
+    return;
+  }
+  res.status((await saveDescription(description)) ? 204 : 404).end();
+});
+
+/** Counts one use of the external AI service; allowed is false once today's limit is reached. */
+internalRouter.post("/describer/use-external", async (_req, res) => {
+  res.json({ allowed: await useExternal() });
 });
 
 /** What one camera saw of one person: sent while they're in view, and finally when they've gone. */

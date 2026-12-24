@@ -8,7 +8,8 @@ from .capacity import Planner, benchmark, parallel_runs, probe_hardware
 from .frames import DecoderChoice, ffmpeg_path, vaapi_works
 from .config import Config
 from .detectors import load_person_detector
-from .faces import FaceJobs, face_model_path
+from .describer import Describer, Settings as DescriberSettings
+from .faces import FaceFinder, FaceJobs, face_model_path
 from .fusion import Fusion
 from .geo import LocalFrame
 from .live_boxes import LiveBoxes
@@ -46,6 +47,10 @@ def main() -> None:
     live.start()
     outbox = Outbox(backend)
     outbox.start()
+    # Clothing descriptions by a vision AI model, once one is set up (local first).
+    describer = Describer(backend, find_faces=FaceFinder(face_model).find if face_model is not None else None)
+    describer.start()
+    outbox.describer = describer
     workers: dict[str, CameraWorker] = {}
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -66,10 +71,15 @@ def main() -> None:
 
         fusion.set_frame(LocalFrame(*origin) if origin else None)
         outbox.enabled = planner.appearance_enabled = bool(settings.get("appearance", True))
+        describer.configure(DescriberSettings.from_dict(settings.get("describer")))
+        describer.refresh()
 
         # Restart workers whose camera or calibration changed; stop removed ones; start new ones.
         for camera_id, worker in list(workers.items()):
-            if camera_id not in cameras or cameras[camera_id] != worker.camera:
+            if not worker.is_alive():
+                log.warning("analysis of %s had stopped", worker.camera.name)
+                del workers[camera_id]
+            elif camera_id not in cameras or cameras[camera_id] != worker.camera:
                 worker.stop()
                 del workers[camera_id]
         for camera_id, camera in cameras.items():
@@ -91,7 +101,11 @@ def main() -> None:
                 "decode_cores": round(planner.decode_cores, 2),
                 "cameras": plan.cameras,
                 "interval": plan.interval,
-                "features": [f.as_dict() for f in plan.features],
+                "features": [f.as_dict() for f in plan.features] + [describer.feature()],
+                "describer": {"local": describer.local_state, "seconds": describer.local_seconds,
+                              "waiting": describer.waiting, "local_done": describer.counts["local"],
+                              "external_done": describer.counts["external"], "failed": describer.counts["failed"],
+                              "dropped": describer.counts["dropped"]},
             })
         except Exception as exc:
             log.warning("cannot report status: %s", exc)
@@ -102,6 +116,7 @@ def main() -> None:
         worker.stop()
     fusion.stop()
     live.stop()
+    describer.stop()
     log.info("AI engine stopped")
 
 

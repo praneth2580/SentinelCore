@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { CloseIcon, PersonIcon } from "@/components/icons";
 import { Badge, Button, Card, EmptyState, ErrorText, Field, Input, PageHeader, Select, Toggle } from "@/components/ui";
 import { api } from "@/lib/api";
-import { capitalise, SWATCHES } from "@/lib/appearance";
+import { bottomPhrase, capitalise, garment, SWATCHES, topPhrase } from "@/lib/appearance";
+import { DescriberCard } from "@/components/describer-card";
 import { can, Gate, useAuth } from "@/lib/auth";
 import { FaceStatus } from "@/components/face-status";
 import { progressText } from "@/lib/faces";
@@ -64,8 +65,11 @@ function Swatch({ colour }: { colour: string }) {
 /** The facts noted about one person, as short labelled pieces. */
 function Facts({ s, compact = false }: { s: Sighting; compact?: boolean }) {
   const pieces: React.ReactNode[] = [];
-  if (s.top) pieces.push(<span key="t" className="inline-flex items-center gap-1.5"><Swatch colour={s.top} />{s.top} top</span>);
-  if (s.bottom) pieces.push(<span key="b" className="inline-flex items-center gap-1.5"><Swatch colour={s.bottom} />{s.bottom} bottoms</span>);
+  if (topPhrase(s)) pieces.push(<span key="t" className="inline-flex items-center gap-1.5">{s.top && <Swatch colour={s.top} />}{topPhrase(s)}</span>);
+  if (bottomPhrase(s)) pieces.push(<span key="b" className="inline-flex items-center gap-1.5">{s.bottom && <Swatch colour={s.bottom} />}{bottomPhrase(s)}</span>);
+  if (s.headwear) pieces.push(<span key="hw">{s.headwear}</span>);
+  if (s.face_covered) pieces.push(<span key="fc" className="text-sodium">face covered</span>);
+  if (s.shoes && !compact) pieces.push(<span key="sh">{s.shoes}</span>);
   for (const item of s.items) pieces.push(<span key={item}>{item}</span>);
   if (s.height_min_cm && s.height_max_cm) pieces.push(<span key="h">about {s.height_min_cm}–{s.height_max_cm} cm</span>);
   if (s.build && !compact) pieces.push(<span key="w">{s.build} build</span>);
@@ -83,6 +87,9 @@ function Sightings() {
   const [bottom, setBottom] = useState("");
   const [item, setItem] = useState("");
   const [height, setHeight] = useState("");
+  const [topType, setTopType] = useState("");
+  const [bottomType, setBottomType] = useState("");
+  const [headwear, setHeadwear] = useState("");
   const [result, setResult] = useState<SightingSearch | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Sighting | null>(null);
@@ -100,13 +107,16 @@ function Sightings() {
     if (bottom) query.set("bottom", bottom);
     if (item) query.set("item", item);
     if (/^\d{3}$/.test(height)) query.set("height", height);
+    if (topType) query.set("top_type", topType);
+    if (bottomType) query.set("bottom_type", bottomType);
+    if (headwear) query.set("headwear", headwear);
     setError("");
     try {
       setResult(await api<SightingSearch>(`/sightings?${query}`));
     } catch (err) {
       setError((err as Error).message);
     }
-  }, [day, camera, top, bottom, item, height]);
+  }, [day, camera, top, bottom, item, height, topType, bottomType, headwear]);
 
   useEffect(() => {
     const timer = setTimeout(() => void search(), 250);
@@ -115,7 +125,7 @@ function Sightings() {
 
   const colours = result?.colours ?? [];
   const plainColours = colours.filter((c) => !c.startsWith("dark ") || c === "dark grey");
-  const filtered = !!(camera || top || bottom || item || height);
+  const filtered = !!(camera || top || bottom || item || height || topType || bottomType || headwear);
 
   return (
     <>
@@ -155,6 +165,24 @@ function Sightings() {
         </Field>
         <Field label="Height (cm)">
           <Input inputMode="numeric" placeholder="e.g. 170" value={height} onChange={(e) => setHeight(e.target.value.replace(/\D/g, "").slice(0, 3))} className="tabular" />
+        </Field>
+        <Field label="Top is a">
+          <Select value={topType} onChange={(e) => setTopType(e.target.value)}>
+            <option value="">Anything</option>
+            {(result?.top_types ?? []).map((t) => <option key={t} value={t}>{capitalise(garment(t))}</option>)}
+          </Select>
+        </Field>
+        <Field label="Bottoms are">
+          <Select value={bottomType} onChange={(e) => setBottomType(e.target.value)}>
+            <option value="">Anything</option>
+            {(result?.bottom_types ?? []).map((t) => <option key={t} value={t}>{capitalise(t)}</option>)}
+          </Select>
+        </Field>
+        <Field label="Head or face">
+          <Select value={headwear} onChange={(e) => setHeadwear(e.target.value)}>
+            <option value="">Anything</option>
+            {(result?.headwear ?? []).map((t) => <option key={t} value={t}>{capitalise(t)}</option>)}
+          </Select>
         </Field>
       </div>
       <ErrorText>{error}</ErrorText>
@@ -197,12 +225,14 @@ function Sightings() {
       )}
 
       <p className="mt-6 max-w-prose text-xs text-haze-dim">
-        Only what can be seen is noted: clothing colours, bags and, on cameras placed on the map, a rough height.
-        Nothing about skin, age or gender is kept. Colours are as the camera sees them and change with the light.
-        Every search is written to the audit log.
+        Only what can be seen is noted: clothes, headwear, shoes, what people carry and, on cameras placed on the
+        map, a rough height. Nothing about skin, age or gender is kept. Colours are as the camera sees them and
+        change with the light. Garments, headwear and shoes need an AI model (see the settings below). Every search
+        is written to the audit log.
       </p>
 
       {user.is_administrator && result && <MemorySettingsCard settings={result.settings} onSaved={() => void search()} />}
+      {user.is_administrator && <DescriberCard />}
       {open && <SightingDetail sighting={open} onOpen={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
@@ -243,6 +273,11 @@ function SightingDetail({ sighting, onOpen, onClose }: { sighting: Sighting; onO
               <button onClick={onClose} aria-label="Close" className="ml-auto rounded-md p-1.5 text-haze hover:bg-console-raised hover:text-phosphor"><CloseIcon size={18} /></button>
             </div>
             <div className="text-sm"><Facts s={sighting} /></div>
+            <p className="text-xs text-haze-dim">
+              {sighting.described_by === "local" ? "Clothes described by the local AI model."
+                : sighting.described_by === "external" ? "Clothes described by the external AI service (the face was blurred before sending)."
+                : "Colours and bags from the camera's own analysis."}
+            </p>
             {recording && <Link href={recording} className="self-start text-sm text-sodium hover:underline">Watch the recording</Link>}
             <div className="mt-2 border-t border-bezel/60 pt-3">
               <p className="text-sm font-medium">Looked the same within 12 hours</p>

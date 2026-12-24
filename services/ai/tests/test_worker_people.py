@@ -109,3 +109,63 @@ class WorkerPeopleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DamagedStreamTest(unittest.TestCase):
+    """A stream that starts badly must not stop the camera's analysis for good."""
+
+    def test_empty_frames_are_skipped(self):
+        from sentinel_ai.frames import Frame
+
+        class Source:
+            def __init__(self):
+                self.frames = [Frame(np.zeros((0, 0, 3), np.uint8), 0.0), Frame(FRAME, 0.1)]
+
+            def latest(self, timeout):
+                return self.frames.pop(0) if self.frames else None
+
+            def cpu_seconds(self):
+                return None
+
+        w, _, _ = worker()
+        w._process(Source())  # returns when the stream ends, without raising
+
+    def test_the_camera_is_read_again_after_an_error(self):
+        import threading
+
+        opened = []
+
+        class Source:
+            vaapi = False
+            failed_early = False
+
+            def open(self):
+                opened.append(1)
+                return True
+
+            def latest(self, timeout):
+                if len(opened) >= 2:
+                    w.stop()
+                    return None
+                raise RuntimeError("damaged picture")
+
+            def cpu_seconds(self):
+                return None
+
+            def close(self):
+                pass
+
+        class Decoders:
+            name = "processor"
+
+            def source(self, url, fps, vaapi_ok=True):
+                return Source()
+
+        w, _, _ = worker()
+        w._decoders = Decoders()
+        w._stop_event.wait = lambda seconds=None: w._stop_event.is_set()  # no real waiting in the test
+        thread = threading.Thread(target=w.run)
+        thread.start()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(opened), 2)

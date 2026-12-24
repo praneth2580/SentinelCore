@@ -3,8 +3,8 @@ import unittest
 
 import numpy as np
 
-from sentinel_ai.appearance import (Appearance, HeightMeter, SightingKeeper, build_from, dominant_colour,
-                                    height_band, is_colourless, items_with, name_colour)
+from sentinel_ai.appearance import (Appearance, HeightMeter, SightingKeeper, build_from, clothing_regions, dominant_colour,
+                                    face_in, height_band, is_colourless, items_with, name_colour)
 from sentinel_ai.camera_tracking import CameraTracker
 from sentinel_ai.detectors import Detection
 from sentinel_ai.geo import GroundProjector, LocalFrame
@@ -47,7 +47,8 @@ class PinholeCamera:
 class ColourNamesTest(unittest.TestCase):
     def test_plain_colours(self):
         cases = {
-            (0, 0, 0): "black", (250, 250, 250): "white", (128, 128, 128): "grey", (70, 70, 70): "dark grey",
+            (0, 0, 0): "black", (250, 250, 250): "white", (128, 128, 128): "grey", (105, 105, 105): "dark grey",
+            (70, 70, 70): "black", (81, 80, 85): "black",  # a black T-shirt under office lights
             (100, 30, 20): "dark blue", (230, 120, 30): "blue", (30, 30, 220): "red", (40, 90, 140): "brown",
             (40, 170, 40): "green", (40, 220, 230): "yellow", (180, 120, 240): "pink", (170, 200, 225): "beige",
             (160, 40, 120): "purple", (30, 30, 120): "dark red",
@@ -68,6 +69,52 @@ class ColourNamesTest(unittest.TestCase):
         region[:] = (230, 120, 30)   # blue shirt
         region[10:22, 10:22] = (250, 250, 250)  # white print
         self.assertEqual(name_colour(dominant_colour(region)), "blue")
+
+
+class ClothingPlacementTest(unittest.TestCase):
+    """Where the top and bottoms are looked at depends on how much of the person is in view."""
+
+    @staticmethod
+    def seated_picture():
+        # 640x360: someone at a desk close to the camera, cut off at the bottom of the picture.
+        frame = np.full((360, 640, 3), (200, 205, 210), np.uint8)   # pale wall
+        frame[40:150, 270:370] = (120, 150, 200)                    # head
+        frame[150:360, 160:480] = (12, 10, 10)                      # black T-shirt
+        return frame, (160 / 640, 40 / 360, 480 / 640, 1.0)
+
+    def test_head_and_shoulders_reads_the_shirt_not_the_face(self):
+        frame, box = self.seated_picture()
+        top, bottom = clothing_regions(box, frame)
+        self.assertEqual(name_colour(dominant_colour(top)), "black")
+        self.assertEqual(bottom.size, 0)  # legs aren't in view: no bottoms
+
+    def test_with_the_face_the_chest_is_below_the_chin(self):
+        frame, box = self.seated_picture()
+        top, bottom = clothing_regions(box, frame, face=(280, 50, 80, 95))
+        self.assertEqual(name_colour(dominant_colour(top)), "black")
+        self.assertEqual(bottom.size, 0)
+
+    def test_a_whole_figure_has_a_top_and_bottoms(self):
+        frame = np.full((360, 640, 3), 200, np.uint8)
+        frame[60:85, 310:330] = (120, 150, 200)    # head
+        frame[85:165, 300:340] = (30, 30, 200)     # red top
+        frame[165:260, 302:338] = (120, 40, 20)    # dark blue trousers
+        top, bottom = clothing_regions((300 / 640, 60 / 360, 340 / 640, 260 / 360), frame)
+        self.assertEqual(name_colour(dominant_colour(top)), "red")
+        self.assertEqual(name_colour(dominant_colour(bottom)), "dark blue")
+
+    def test_the_face_is_found_in_the_top_of_the_box(self):
+        frame, box = self.seated_picture()
+        calls = []
+
+        def find(image):
+            calls.append(image.shape)
+            return [((10.0, 15.0, 80.0, 95.0), None, 0.9), ((0.0, 0.0, 6.0, 6.0), None, 0.9)]  # too small
+
+        face = face_in(box, frame, find)
+        self.assertEqual(len(calls), 1)
+        self.assertLess(calls[0][0], 360 * 0.6)  # only the top of the box is searched
+        self.assertEqual(face[2:], (80.0, 95.0))
 
 
 class ItemsTest(unittest.TestCase):
@@ -173,6 +220,32 @@ class SightingKeeperTest(unittest.TestCase):
         self.assertEqual((self.sent[1]["track_id"], self.sent[1]["first_seen"]), (track_id, first["first_seen"]))
         self.assertLess(self.sent[1]["first_seen"], self.sent[1]["last_seen"])
         self.assertEqual(self.keeper.notes, {})
+
+    def test_one_ai_description_per_person_with_the_final_picture(self):
+        t = 100.0
+        while t < 104.0:
+            self.step(t, [(0.4, 0.2, 0.5, 0.8)])
+            t += 0.2
+        self.assertIsNone(self.sent[0]["describe"])  # still in view: a clearer picture may come
+        while t < 115.0:
+            self.step(t, [])
+            t += 0.2
+        self.assertEqual([s["describe"] for s in self.sent], [None, "final"])
+
+    def test_someone_in_an_alert_is_described_straight_away_and_only_once(self):
+        t = 100.0
+        while t < 101.6:
+            self.step(t, [(0.4, 0.2, 0.5, 0.8)])
+            t += 0.2
+        track_id = self.tracker.tracks[0].id
+        self.keeper.describe([track_id])  # the person event, as the worker makes it
+        while t < 104.0:
+            self.step(t, [(0.4, 0.2, 0.5, 0.8)])
+            t += 0.2
+        while t < 115.0:
+            self.step(t, [])
+            t += 0.2
+        self.assertEqual([s["describe"] for s in self.sent], ["alert", None])
 
     def test_someone_walking_past_quickly_still_gets_a_sighting(self):
         t = 100.0

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -374,6 +375,7 @@ func (s *Stack) Apply(ctx context.Context, job *Job, m *release.Manifest) error 
 	_ = env.SetDefault("WEBRTC_UDP_PORT", "8189")
 	_ = env.SetDefault("RTSP_PORT", "8554")
 	_ = env.SetDefault("DOCKER_SOCK", "/var/run/docker.sock")
+	_ = env.SetDefault("LOCAL_AI_CPUS", LocalAICPUs(runtime.NumCPU()))
 	if err := env.Write(s.envPath()); err != nil {
 		return err
 	}

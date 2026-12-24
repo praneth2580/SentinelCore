@@ -12,6 +12,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   live_map: "Live map",
   appearance: "What people wore",
   face_builder: "Face images",
+  ai_description: "AI clothing descriptions",
 };
 
 const STATUS_BADGE: Record<AiFeatureStatus, { tone: "signal" | "sodium" | "neutral"; label: string }> = {

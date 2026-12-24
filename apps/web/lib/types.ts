@@ -321,11 +321,39 @@ export type Sighting = {
   colourless: boolean;
   has_photo: boolean;
   description: string;
+  // From an AI model, when one described the sighting.
+  top_type: string | null;
+  top_pattern: string | null;
+  bottom_type: string | null;
+  headwear: string | null;
+  face_covered: boolean | null;
+  shoes: string | null;
+  described_by: "local" | "external" | null;
 };
 
 export type MemorySettings = { appearance: boolean; retention_days: number };
 
-export type SightingSearch = { sightings: Sighting[]; settings: MemorySettings; colours: string[]; items: string[] };
+export type SightingSearch = {
+  sightings: Sighting[]; settings: MemorySettings; colours: string[]; items: string[];
+  top_types: string[]; bottom_types: string[]; headwear: string[];
+};
+
+export type DescriberSettings = {
+  local_enabled: boolean;
+  local_url: string;
+  local_model: string;
+  external_enabled: boolean;
+  external_url: string;
+  external_model: string;
+  external_daily_limit: number;
+  has_key: boolean;
+  key_hint: string | null;
+  used_today: number;
+  // What the AI engine reports: the local model's state and counts since it started.
+  engine: { local: string; seconds: number | null; waiting: number; local_done: number; external_done: number;
+            failed: number; dropped: number } | null;
+  pull: { model: string; status: string; completed: number; total: number; error: string | null; done: boolean } | null;
+};
 
 export type FaceFrame = {
   name: string;

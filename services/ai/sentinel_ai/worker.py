@@ -13,6 +13,7 @@ from .backend import BackendClient, Camera
 from .camera_tracking import CameraTracker, TrackUpdate
 from .capacity import Planner
 from .config import Config
+from .describer import Request
 from .detectors import Detection, MotionDetector, PersonDetector
 from .frames import DecoderChoice, FrameSource
 from .fusion import Fusion
@@ -38,6 +39,7 @@ class Outbox(threading.Thread):
         self._backend = backend
         self._queue: queue.Queue = queue.Queue(maxsize=size)
         self.enabled = True  # the Administrator can switch appearance memory off
+        self.describer = None  # an AI model describing clothes, if one is set up
 
     def put(self, sighting: dict) -> None:
         if not self.enabled:
@@ -51,12 +53,18 @@ class Outbox(threading.Thread):
         while True:
             sighting = self._queue.get()
             crop = sighting.pop("crop", None)
+            describe = sighting.pop("describe", None)
+            legs_visible = sighting.pop("legs_visible", True)
             if crop:
                 sighting["crop_jpeg_base64"] = base64.b64encode(crop).decode()
             try:
                 self._backend.post_sighting(sighting)
             except Exception as exc:
                 log.warning("couldn't save a sighting: %s", exc)
+                continue
+            if describe and crop and self.describer is not None:
+                self.describer.submit(Request(sighting["camera_id"], sighting["track_id"], sighting["first_seen"],
+                                              crop, alert=describe == "alert", legs_visible=legs_visible))
 
 
 class CameraWorker(threading.Thread):
@@ -83,6 +91,7 @@ class CameraWorker(threading.Thread):
         self._projector: GroundProjector | None = None
         self._projector_frame: LocalFrame | None = None
         self._meter: tuple[object, tuple[int, int], HeightMeter | None] | None = None
+        self._face_finder = None  # found on first use; False when there's no face model
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -102,6 +111,10 @@ class CameraWorker(threading.Thread):
             log.info("reading %s%s", self.camera.name, " (decoding on the Intel graphics)" if source.vaapi else "")
             try:
                 self._process(source)
+            except Exception:
+                # Never let one camera's problem stop it for good: start reading it again.
+                log.exception("analysing %s failed; starting again", self.camera.name)
+                self._stop_event.wait(5)
             finally:
                 source.close()
                 self._planner.forget_decode(self.camera.id)
@@ -120,6 +133,8 @@ class CameraWorker(threading.Thread):
             if frame is None:
                 log.warning("stream ended for %s", self.camera.name)
                 return
+            if frame.image is None or frame.image.size == 0:
+                continue  # a damaged frame: wait for the next one
             started = time.perf_counter()
             self._analyse(frame.image, frame.at)
             self._planner.record(time.perf_counter() - started)
@@ -148,7 +163,8 @@ class CameraWorker(threading.Thread):
             if self._planner.is_on("tracking"):
                 update = self._tracker.update(people, now, self._planner.interval)
                 if noting:
-                    self._sightings.observe(self._tracker.tracks, frame, now, items, self._height_meter(frame))
+                    self._sightings.observe(self._tracker.tracks, frame, now, items, self._height_meter(frame),
+                                            self._find_faces())
                     self._sightings.update(update.confirmed, update.ended, now)
                 self._report_new_people(update, now, frame, people)
                 self._submit_to_map(people)
@@ -184,6 +200,18 @@ class CameraWorker(threading.Thread):
                 self._projector = None
                 log.warning("%s: unusable calibration: %s", self.camera.name, exc)
         return self._projector
+
+    def _find_faces(self):
+        """This camera's own face finder (the detector isn't thread-safe), if the model is here."""
+        if self._face_finder is None:
+            from .faces import FACE_MODEL, FaceFinder
+            path = self._config.models_dir / FACE_MODEL
+            try:
+                self._face_finder = FaceFinder(path).find if path.is_file() else False
+            except Exception:  # an OpenCV without the face detector
+                log.warning("faces can't be found on %s; clothing is placed from the box", self.camera.name)
+                self._face_finder = False
+        return self._face_finder or None
 
     def _height_meter(self, frame) -> HeightMeter | None:
         """Measures heights on this camera, if it is placed on the map; rebuilt when that changes."""

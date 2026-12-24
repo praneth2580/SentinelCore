@@ -12,6 +12,9 @@ export type AiStatus = {
   cameras: number;
   interval: number;
   features: AiFeature[];
+  // Clothing descriptions: the local model's state and how many were done since the engine started.
+  describer?: { local: string; seconds: number | null; waiting: number; local_done: number; external_done: number;
+                failed: number; dropped: number };
 };
 
 // The engine reports every 15 seconds (CAMERA_REFRESH_SECONDS); allow a few misses.
@@ -50,7 +53,16 @@ export function parseAiStatus(body: unknown): AiStatus | null {
     cameras: b.cameras,
     interval: b.interval,
     features,
+    ...(parseDescriberStatus(b.describer) ? { describer: parseDescriberStatus(b.describer) } : {}),
   };
+}
+
+function parseDescriberStatus(v: unknown): AiStatus["describer"] {
+  const d = v as Record<string, unknown> | null;
+  if (!d || typeof d !== "object" || !isText(d.local, 40)) return undefined;
+  const count = (x: unknown) => (isNumber(x, 0, 1e9) ? Math.round(x) : 0);
+  return { local: d.local, seconds: isNumber(d.seconds, 0, 1e5) ? d.seconds : null, waiting: count(d.waiting),
+           local_done: count(d.local_done), external_done: count(d.external_done), failed: count(d.failed), dropped: count(d.dropped) };
 }
 
 let latest: { status: AiStatus; at: number } | null = null;

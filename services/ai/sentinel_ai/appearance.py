@@ -41,9 +41,10 @@ def name_colour(bgr: tuple[float, float, float]) -> str:
     if v < 50:
         return "black"
     if s < 40 or (s < 60 and v < 90):
+        # Black clothes under room lights reach about 90 (of 255) to a camera.
         if v >= 185:
             return "white"
-        return "grey" if v >= 105 else "dark grey"
+        return "grey" if v >= 125 else "dark grey" if v >= 92 else "black"
     if 15 <= hue < 50 and s < 110 and v >= 150:
         return "beige"
     if hue < 15 or hue >= 340:
@@ -78,18 +79,66 @@ def dominant_colour(region: np.ndarray) -> tuple[float, float, float] | None:
     return tuple(float(c) for c in centres[largest])
 
 
-def clothing_regions(box: Box, frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The middle of the chest and of the legs, away from arms, background and the head."""
+NOTHING = np.empty((0, 0, 3), np.uint8)
+CUT_OFF = 0.97  # a box reaching this far down runs off the bottom of the picture
+
+
+def clothing_regions(box: Box, frame: np.ndarray, face: tuple[float, float, float, float] | None = None
+                     ) -> tuple[np.ndarray, np.ndarray]:
+    """The middle of the chest and of the legs, away from arms, background and the head.
+
+    Where they are depends on how much of the person is in view. With their face found
+    (x, y, w, h in pixels) the chest is just below the chin. A tall box is a whole standing
+    figure. A shorter one is head and shoulders only (sitting close to the camera, or behind a
+    desk), so the chest is lower in the box and the legs, out of view, aren't described.
+    """
     height, width = frame.shape[:2]
     x1, y1, x2, y2 = box
-    w, h = x2 - x1, y2 - y1
-    left, right = int((x1 + 0.3 * w) * width), int((x2 - 0.3 * w) * width)
+    px1, py1, px2, py2 = x1 * width, y1 * height, x2 * width, y2 * height
+    bw, bh = px2 - px1, py2 - py1
 
-    def rows(a: float, b: float) -> np.ndarray:
-        top, bottom = int((y1 + a * h) * height), int((y1 + b * h) * height)
-        return frame[max(0, top):max(0, bottom), max(0, left):max(0, right)]
+    def region(left: float, top: float, right: float, bottom: float) -> np.ndarray:
+        left, top = max(int(left), int(px1), 0), max(int(top), int(py1), 0)
+        right, bottom = min(int(right), int(px2), width), min(int(bottom), int(py2), height)
+        if right - left < 4 or bottom - top < 4:
+            return NOTHING
+        return frame[top:bottom, left:right]
 
-    return rows(0.2, 0.45), rows(0.58, 0.85)
+    if face is not None:
+        fx, fy, fw, fh = face
+        chin, middle = fy + fh, fx + fw / 2
+        top = region(middle - 0.9 * fw, chin + 0.5 * fh, middle + 0.9 * fw, chin + 2.0 * fh)
+        # The legs start about three face heights below the chin.
+        legs_in_view = py2 >= chin + 5.5 * fh and y2 < CUT_OFF or py2 >= chin + 7 * fh
+        bottom = region(middle - 0.7 * fw, chin + 4.0 * fh, middle + 0.7 * fw, chin + 5.5 * fh) \
+            if legs_in_view else NOTHING
+        return top, bottom
+
+    left, right = px1 + 0.3 * bw, px2 - 0.3 * bw
+    if bh >= 1.8 * bw:  # a whole figure (or cut off at the knees)
+        return (region(left, py1 + 0.2 * bh, right, py1 + 0.45 * bh),
+                region(left, py1 + 0.58 * bh, right, py1 + 0.85 * bh))
+    # Head and shoulders: the head is roughly a third as tall as the shoulders are wide.
+    return region(left, py1 + 0.5 * bw, right, py1 + 0.95 * bw), NOTHING
+
+
+def face_in(box: Box, frame: np.ndarray, find_faces: Callable) -> tuple[float, float, float, float] | None:
+    """The person's face (x, y, w, h in the frame's pixels), looked for in the top of their box."""
+    height, width = frame.shape[:2]
+    x1, y1, x2, y2 = box
+    bw, bh = x2 - x1, y2 - y1
+    left, top = max(0, int((x1 - 0.1 * bw) * width)), max(0, int((y1 - 0.05 * bh) * height))
+    right, bottom = min(width, int((x2 + 0.1 * bw) * width)), min(height, int((y1 + 0.55 * bh) * height))
+    if right - left < 16 or bottom - top < 16:
+        return None
+    best = None
+    for (fx, fy, fw, fh), _landmarks, _score in find_faces(frame[top:bottom, left:right]):
+        middle = (left + fx + fw / 2) / width
+        if fw < 14 or not x1 <= middle <= x2:
+            continue
+        if best is None or fw > best[2]:
+            best = (left + float(fx), top + float(fy), float(fw), float(fh))
+    return best
 
 
 # ---- carried items ----
@@ -267,6 +316,7 @@ class PersonNotes:
         self.last_at = -1e9
         self.best_score = 0.0
         self.crop: bytes | None = None
+        self.crop_legs = True  # whether the picture shows their legs (a whole figure, not cut off)
 
     def describe(self) -> Appearance:
         samples = self.samples
@@ -329,13 +379,18 @@ class SightingKeeper:
         self._last_seen: dict[str, float] = {}
         self._sent: set[str] = set()
         self._gone: dict[str, float] = {}  # track id -> when it was lost
+        self._alerted: set[str] = set()     # people in an alert: their description is asked for early
+        self._described: set[str] = set()   # people whose picture has gone to be described
 
     def _wall_time(self, at: float) -> float:
         return self._wall() - (self._clock() - at)
 
     def observe(self, tracks, frame: np.ndarray, now: float, items: list[Detection],
-                meter: HeightMeter | None = None) -> None:
-        """Takes a look at everyone seen in this check (tracks updated at `now`)."""
+                meter: HeightMeter | None = None, find_faces: Callable | None = None) -> None:
+        """Takes a look at everyone seen in this check (tracks updated at `now`).
+
+        find_faces (optional) finds faces in a picture, to place the chest precisely.
+        """
         colourless = is_colourless(frame)
         frame_size = (frame.shape[1], frame.shape[0])
         for track in tracks:
@@ -353,7 +408,8 @@ class SightingKeeper:
             notes.last_at = now
             top, bottom = (None, None)
             if not colourless:
-                top_region, bottom_region = clothing_regions(track.box, frame)
+                face = face_in(track.box, frame, find_faces) if find_faces else None
+                top_region, bottom_region = clothing_regions(track.box, frame, face)
                 top_bgr, bottom_bgr = dominant_colour(top_region), dominant_colour(bottom_region)
                 top = name_colour(top_bgr) if top_bgr else None
                 bottom = name_colour(bottom_bgr) if bottom_bgr else None
@@ -372,6 +428,8 @@ class SightingKeeper:
                 crop = crop_person(frame, track.box)
                 if crop:
                     notes.best_score, notes.crop = score, crop
+                    bw, bh = (x2 - x1) * frame_size[0], (y2 - y1) * frame_size[1]
+                    notes.crop_legs = y2 < CUT_OFF and bh >= 1.8 * bw
 
     def update(self, confirmed, ended, now: float) -> None:
         """After a check: sends sightings that are due and forgets people gone for good."""
@@ -385,7 +443,7 @@ class SightingKeeper:
                 self._report(track.id)
         for track_id, gone_at in list(self._gone.items()):
             if now - gone_at >= self._linger:
-                self._report(track_id)  # someone who walked past quickly gets a sighting too
+                self._report(track_id, final=True)  # someone who walked past quickly gets a sighting too
                 self._forget(track_id)
         # Notes on brief detections that never became a person (or were merged into an earlier one).
         for track_id in list(self.notes):
@@ -397,13 +455,14 @@ class SightingKeeper:
         """The camera is stopping: send the final description of everyone already reported."""
         for track_id in list(self.notes):
             if track_id in self._sent or track_id in self._gone:
-                self._report(track_id)
+                self._report(track_id, final=True)
             self._forget(track_id)
 
     def describe(self, track_ids) -> list[dict]:
-        """Descriptions of these people so far, for an event about them."""
+        """Descriptions of these people so far, for an event about them (so they're in an alert)."""
         out = []
         for track_id in track_ids:
+            self._alerted.add(track_id)
             notes = self.notes.get(track_id)
             if notes is None:
                 continue
@@ -412,12 +471,18 @@ class SightingKeeper:
                 out.append({"track_id": track_id, **appearance.as_dict(), "text": appearance.text()})
         return out
 
-    def _report(self, track_id: str) -> None:
+    def _report(self, track_id: str, final: bool = False) -> None:
         notes = self.notes.get(track_id)
         if notes is None or not notes.samples:
             return
         appearance = notes.describe()
         self._sent.add(track_id)
+        # One AI description per person: with the clearest picture once they've gone, or straight
+        # away for someone in an alert.
+        alert = track_id in self._alerted
+        describe = notes.crop is not None and track_id not in self._described and (final or alert)
+        if describe:
+            self._described.add(track_id)
         self._send({
             "camera_id": self.camera_id,
             "track_id": track_id,
@@ -425,9 +490,12 @@ class SightingKeeper:
             "last_seen": self._wall_time(self._last_seen[track_id]),
             **appearance.as_dict(),
             "crop": notes.crop,
+            "describe": ("alert" if alert else "final") if describe else None,
+            "legs_visible": notes.crop_legs,
         })
 
     def _forget(self, track_id: str) -> None:
         for store in (self.notes, self._first_seen, self._first_wall, self._last_seen, self._gone):
             store.pop(track_id, None)
-        self._sent.discard(track_id)
+        for done in (self._sent, self._alerted, self._described):
+            done.discard(track_id)

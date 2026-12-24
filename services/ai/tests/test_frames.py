@@ -75,6 +75,12 @@ class FramesTest(unittest.TestCase):
         self.assertTrue(source.failed_early)
         source.close()
 
+    def test_stream_without_a_picture_size_does_not_open(self):
+        # A stream starting with heavy packet loss can report 0x0: that must not give empty frames.
+        for size in [(0, 0), (1, 1)]:
+            source = FFmpegSource("rtsp://h/cam", 5, vaapi=False, ffmpeg="ffmpeg", size_probe=lambda url, s=size: s)
+            self.assertFalse(source.open())
+
     def test_unreachable_stream_does_not_open(self):
         source = FFmpegSource("rtsp://h/cam", 5, vaapi=False, ffmpeg="ffmpeg", size_probe=lambda url: None)
         self.assertFalse(source.open())

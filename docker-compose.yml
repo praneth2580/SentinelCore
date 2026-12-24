@@ -116,7 +116,24 @@ services:
       - server
       - mediamtx
 
+  # Optional local AI service for describing what people wore (Ollama, MIT licence). Start it with
+  # `docker compose --profile local-ai up -d ollama`, then download the model from People > AI
+  # descriptions. It's held to LOCAL_AI_CPUS processor cores so camera analysis keeps up.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-ai"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m     # stays in memory between people, unloads when it's quiet
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NO_CLOUD: "1"       # no cloud-hosted models: pictures stay on this computer
+    cpus: ${LOCAL_AI_CPUS:-2}
+    volumes:
+      - ollama:/root/.ollama
+
 volumes:
   pgdata:
   recordings:
   snapshots:
+  ollama:
