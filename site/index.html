@@ -228,26 +228,29 @@
           <div class="feature-copy">
             <h3>Remembers what people wore, not who they are</h3>
             <p>
-              For everyone a camera follows, SentinelCore notes the colour of their top and bottoms, the
-              bags they carried and, on cameras placed on the map, roughly how tall they are. Later, ask
-              for "red top, backpack, yesterday evening" and see every camera that saw someone like that.
+              For everyone a camera follows, SentinelCore notes what they wore and carried and, on cameras
+              placed on the map, roughly how tall they are. A small AI model running on your own computer
+              names the clothes: hoodie or shirt, jeans or shorts, cap or helmet, face covered or not. Later,
+              ask for "red hoodie, face covered, yesterday evening" and see every camera that saw someone like that.
             </p>
             <p class="small">
-              Only what can be seen is kept. Nothing about skin, age or gender, no "suspicious" score,
-              and descriptions never raise an alert on their own. Deleted after 14 days unless you choose otherwise.
+              Only what can be seen is kept: the AI may answer only from a fixed list of clothes and items.
+              Nothing about skin, age or gender, no "suspicious" score, and descriptions never raise an alert
+              on their own. Deleted after 14 days unless you choose otherwise. An external AI service can step
+              in when your computer can't keep up, if you add a key: it gets a small picture with the face blurred.
             </p>
           </div>
           <div class="feature-visual" aria-hidden="true">
             <div class="sightings">
               <div class="sighting">
-                <svg viewBox="0 0 60 120"><rect width="60" height="120" fill="#1d2630"/><circle cx="30" cy="18" r="9" fill="#5a6671"/><rect x="17" y="29" width="26" height="40" rx="3" fill="#c8352f"/><rect x="42" y="33" width="9" height="24" rx="2" fill="#2b2f36"/><rect x="20" y="69" width="20" height="44" rx="2" fill="#24346e"/></svg>
-                <div><b>19:42–19:43</b><span>Gate</span><span class="chips"><i style="--c:#c8352f"></i>red top <i style="--c:#24346e"></i>dark blue bottoms</span><span>backpack, about 160–170 cm</span></div>
+                <svg viewBox="0 0 60 120"><rect width="60" height="120" fill="#1d2630"/><circle cx="30" cy="19" r="11" fill="#a92b26"/><circle cx="30" cy="20" r="6.5" fill="#5a6671"/><rect x="24" y="21" width="12" height="5" rx="2" fill="#2b2f36"/><rect x="17" y="29" width="26" height="40" rx="3" fill="#c8352f"/><rect x="42" y="33" width="9" height="24" rx="2" fill="#2b2f36"/><rect x="20" y="69" width="20" height="44" rx="2" fill="#24346e"/></svg>
+                <div><b>19:42–19:43</b><span>Gate</span><span class="chips"><i style="--c:#c8352f"></i>red hoodie <i style="--c:#24346e"></i>dark blue jeans</span><span>hood, face covered, sports shoes, backpack, about 160–170 cm</span></div>
               </div>
               <div class="sighting">
-                <svg viewBox="0 0 60 120"><rect width="60" height="120" fill="#1d2630"/><circle cx="30" cy="18" r="9" fill="#5a6671"/><rect x="17" y="29" width="26" height="40" rx="3" fill="#c8352f"/><rect x="42" y="33" width="9" height="24" rx="2" fill="#2b2f36"/><rect x="20" y="69" width="20" height="44" rx="2" fill="#3a72d6"/></svg>
-                <div><b>19:51</b><span>Terrace stairs</span><span class="chips"><i style="--c:#c8352f"></i>red top <i style="--c:#3a72d6"></i>blue bottoms</span><span>backpack, about 160–170 cm</span></div>
+                <svg viewBox="0 0 60 120"><rect width="60" height="120" fill="#1d2630"/><circle cx="30" cy="19" r="11" fill="#a92b26"/><circle cx="30" cy="20" r="6.5" fill="#5a6671"/><rect x="17" y="29" width="26" height="40" rx="3" fill="#c8352f"/><rect x="42" y="33" width="9" height="24" rx="2" fill="#2b2f36"/><rect x="20" y="69" width="20" height="44" rx="2" fill="#3a72d6"/></svg>
+                <div><b>19:51</b><span>Terrace stairs</span><span class="chips"><i style="--c:#c8352f"></i>red hoodie <i style="--c:#3a72d6"></i>blue jeans</span><span>hood, sports shoes, backpack, about 160–170 cm</span></div>
               </div>
-              <p class="sightings-note">Looked the same within 12 hours. Looking alike isn't proof it's the same person.</p>
+              <p class="sightings-note">Clothes described by the AI on this computer. Looked the same within 12 hours; looking alike isn't proof it's the same person.</p>
             </div>
           </div>
         </div>
@@ -321,6 +324,7 @@
               <li>Live video and every recording</li>
               <li>What the AI saw, and the pictures</li>
               <li>What people wore, and face images</li>
+              <li>The AI model that describes clothes</li>
               <li>Accounts, passwords and the audit log</li>
               <li>Camera passwords and settings</li>
             </ul>
@@ -330,6 +334,7 @@
             <h3>Leaves only if you turn it on</h3>
             <ul>
               <li>An alert and its picture, to the service you chose: Telegram, ntfy, email or your phone's push service</li>
+              <li>If you add an API key, and only when your computer can't keep up: a small picture of a person, with the face blurred, to an AI service such as OpenAI, to describe their clothes. Within a daily limit you set.</li>
               <li>A daily question to GitHub: is there a newer version? You can turn this off.</li>
             </ul>
           </div>
@@ -436,7 +441,8 @@
           <h2 class="section-title">Where it's up to</h2>
           <p>
             SentinelCore is young and being built in the open. Live view, recording, person detection and
-            following, alerts that go to whoever is nearby, appearance search, face images from recordings,
+            following, alerts that go to whoever is nearby, appearance search with AI clothing descriptions,
+            face images from recordings,
             users and rights, the installer and updates work today. Next up: zones and lines that raise
             urgent alerts, such as someone on the terrace at night. The first hardware target is up to
             eight cameras on one Linux PC.
@@ -446,7 +452,7 @@
         <div>
           <h3 class="stack-title">Built with</h3>
           <ul class="stack">
-            <li>Next.js</li><li>Node.js</li><li>PostgreSQL</li><li>pgvector</li><li>MediaMTX</li><li>Python</li><li>OpenCV</li><li>ONNX Runtime</li><li>YOLOX</li><li>Docker</li><li>Go</li>
+            <li>Next.js</li><li>Node.js</li><li>PostgreSQL</li><li>pgvector</li><li>MediaMTX</li><li>Python</li><li>OpenCV</li><li>ONNX Runtime</li><li>YOLOX</li><li>Ollama</li><li>Qwen3-VL</li><li>Docker</li><li>Go</li>
           </ul>
         </div>
       </div>
